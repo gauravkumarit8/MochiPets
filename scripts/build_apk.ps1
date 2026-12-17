@@ -12,10 +12,10 @@ if (-not (Test-Path "local.properties")) {
     Write-Host "Wrote local.properties (sdk.dir=$sdkEsc)"
 }
 
-& .\gradlew.bat assembleDebug
+& .\gradlew.bat assembleFullDebug
 if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
 
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Copy-Item "app\build\outputs\apk\debug\app-debug.apk" "dist\MochiPets-debug.apk" -Force
+Copy-Item "app\build\outputs\apk\full\debug\app-full-debug.apk" "dist\MochiPets-debug.apk" -Force
 Get-Item "dist\MochiPets-debug.apk" | Format-List Name, Length
 Write-Host "APK ready: dist\MochiPets-debug.apk"

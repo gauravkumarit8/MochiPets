@@ -8,6 +8,14 @@ name: Release AAB (Play Store)
 # Without the AdMob secrets the bundle uses Google's TEST ads, which is what you want for closed testing.
 on:
   workflow_dispatch:
+    inputs:
+      edition:
+        description: 'lite = no Accessibility Service (start closed testing with this). full = adds the status bar battery pet.'
+        type: choice
+        options:
+          - lite
+          - full
+        default: lite
 
 permissions:
   contents: read
@@ -18,6 +26,7 @@ jobs:
     timeout-minutes: 40
     env:
       BUILD_NUMBER: ${{ github.run_number }}
+      EDITION: ${{ inputs.edition }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -69,7 +78,9 @@ jobs:
 
       - name: Build signed release bundle
         run: |
-          ./gradlew bundleRelease \
+          TASK="bundle$(echo "${EDITION^}")Release"
+          echo "Building $TASK"
+          ./gradlew "$TASK" \
             -PbuildNumber="$BUILD_NUMBER" \
             -PadmobAppId="$ADMOB_APP_ID" \
             -PadmobRewardedUnitId="$ADMOB_REWARDED_ID" \
@@ -78,17 +89,18 @@ jobs:
 
       - name: Verify signature and name the bundle
         run: |
-          AAB=app/build/outputs/bundle/release/app-release.aab
+          AAB=app/build/outputs/bundle/${EDITION}Release/app-${EDITION}-release.aab
           test -f "$AAB"
           jarsigner -verify "$AAB" | head -n 3
           VERSION_BASE=$(grep '^VERSION_BASE=' version.properties | cut -d= -f2 | tr -d '\r')
           VERSION="${VERSION_BASE}.${BUILD_NUMBER}"
           mkdir -p dist
-          cp "$AAB" "dist/MochiPets-v${VERSION}.aab"
+          cp "$AAB" "dist/MochiPets-${EDITION}-v${VERSION}.aab"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           {
             echo "### Mochi Pets release bundle"
             echo ""
+            echo "- Edition: \`${EDITION}\`"
             echo "- Version name: \`${VERSION}\`"
             echo "- Version code: \`${BUILD_NUMBER}\` (must be higher than any bundle already uploaded to Play)"
             echo "- Commit: \`${GITHUB_SHA::7}\`"
@@ -97,14 +109,14 @@ jobs:
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: MochiPets-release-v${{ env.VERSION }}
+          name: MochiPets-release-${{ env.EDITION }}-v${{ env.VERSION }}
           path: dist/*.aab
           retention-days: 30
 
       - name: Upload R8 mapping file (for crash deobfuscation)
         uses: actions/upload-artifact@v4
         with:
-          name: mapping-v${{ env.VERSION }}
-          path: app/build/outputs/mapping/release/mapping.txt
+          name: mapping-${{ env.EDITION }}-v${{ env.VERSION }}
+          path: app/build/outputs/mapping/${{ env.EDITION }}Release/mapping.txt
           retention-days: 30
           if-no-files-found: warn

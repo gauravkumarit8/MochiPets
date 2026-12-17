@@ -221,6 +221,12 @@ class MainActivity : Activity() {
             text = "Pet icons for my apps"
             setOnClickListener { startActivity(Intent(this@MainActivity, AppPickerActivity::class.java)) }
         })
+        if (Edition.STATUS_BAR) {
+            root.addView(Button(this).apply {
+                text = "Status bar battery pet"
+                setOnClickListener { Edition.openStatusBar(this@MainActivity) }
+            })
+        }
         perchText = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.parseColor("#7A6A73"))

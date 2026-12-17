@@ -1,0 +1,4 @@
+<resources>
+    <string name="status_bar_service_label">Mochi Pets status bar</string>
+    <string name="status_bar_service_description">Draws your pet and battery level on top of the status bar. It does not read your screen, other apps or anything you type, and it does not collect data.</string>
+</resources>

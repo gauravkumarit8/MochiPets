@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!-- Settings screen for the optional status bar battery pet. Also opened from Accessibility settings. -->
+        <activity
+            android:name=".StatusBarSettingsActivity"
+            android:exported="true" />
+
+        <!--
+          Optional Accessibility Service, used ONLY to draw the battery badge on top of the status bar
+          (Android only allows accessibility services to draw there). It declares no event types and
+          cannot read window content.
+        -->
+        <service
+            android:name=".StatusBarAccessibilityService"
+            android:exported="true"
+            android:label="@string/status_bar_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/status_bar_accessibility" />
+        </service>
+    </application>
+</manifest>

@@ -51,20 +51,22 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug -PbuildNumber="$BUILD_NUMBER" --stacktrace
+        run: ./gradlew assembleFullDebug assembleLiteDebug -PbuildNumber="$BUILD_NUMBER" --stacktrace
 
       - name: Name the APK with its version
         run: |
           VERSION_BASE=$(grep '^VERSION_BASE=' version.properties | cut -d= -f2 | tr -d '\r')
           VERSION="${VERSION_BASE}.${BUILD_NUMBER}"
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/MochiPets-debug-v${VERSION}.apk"
+          cp app/build/outputs/apk/full/debug/app-full-debug.apk "dist/MochiPets-debug-v${VERSION}.apk"
+          cp app/build/outputs/apk/lite/debug/app-lite-debug.apk "dist/MochiPets-lite-debug-v${VERSION}.apk"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           {
             echo "### Mochi Pets debug build"
             echo ""
             echo "- Version: \`${VERSION}\` (versionCode ${BUILD_NUMBER})"
             echo "- Commit: \`${GITHUB_SHA::7}\`"
+            echo "- MochiPets-debug = full edition (with the status bar feature); MochiPets-lite-debug = lite edition"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK as workflow artifact

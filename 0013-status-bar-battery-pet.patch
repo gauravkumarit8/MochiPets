@@ -1,0 +1,1272 @@
+diff --git a/.github/workflows/build-debug.yml b/.github/workflows/build-debug.yml
+index 3df2e76..10d8e60 100644
+--- a/.github/workflows/build-debug.yml
++++ b/.github/workflows/build-debug.yml
+@@ -51,20 +51,22 @@ jobs:
+         run: chmod +x gradlew
+ 
+       - name: Build debug APK
+-        run: ./gradlew assembleDebug -PbuildNumber="$BUILD_NUMBER" --stacktrace
++        run: ./gradlew assembleFullDebug assembleLiteDebug -PbuildNumber="$BUILD_NUMBER" --stacktrace
+ 
+       - name: Name the APK with its version
+         run: |
+           VERSION_BASE=$(grep '^VERSION_BASE=' version.properties | cut -d= -f2 | tr -d '\r')
+           VERSION="${VERSION_BASE}.${BUILD_NUMBER}"
+           mkdir -p dist
+-          cp app/build/outputs/apk/debug/app-debug.apk "dist/MochiPets-debug-v${VERSION}.apk"
++          cp app/build/outputs/apk/full/debug/app-full-debug.apk "dist/MochiPets-debug-v${VERSION}.apk"
++          cp app/build/outputs/apk/lite/debug/app-lite-debug.apk "dist/MochiPets-lite-debug-v${VERSION}.apk"
+           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+           {
+             echo "### Mochi Pets debug build"
+             echo ""
+             echo "- Version: \`${VERSION}\` (versionCode ${BUILD_NUMBER})"
+             echo "- Commit: \`${GITHUB_SHA::7}\`"
++            echo "- MochiPets-debug = full edition (with the status bar feature); MochiPets-lite-debug = lite edition"
+           } >> "$GITHUB_STEP_SUMMARY"
+ 
+       - name: Upload APK as workflow artifact
+diff --git a/.github/workflows/release-aab.yml b/.github/workflows/release-aab.yml
+index 7075c75..094b9cb 100644
+--- a/.github/workflows/release-aab.yml
++++ b/.github/workflows/release-aab.yml
+@@ -8,6 +8,14 @@ name: Release AAB (Play Store)
+ # Without the AdMob secrets the bundle uses Google's TEST ads, which is what you want for closed testing.
+ on:
+   workflow_dispatch:
++    inputs:
++      edition:
++        description: 'lite = no Accessibility Service (start closed testing with this). full = adds the status bar battery pet.'
++        type: choice
++        options:
++          - lite
++          - full
++        default: lite
+ 
+ permissions:
+   contents: read
+@@ -18,6 +26,7 @@ jobs:
+     timeout-minutes: 40
+     env:
+       BUILD_NUMBER: ${{ github.run_number }}
++      EDITION: ${{ inputs.edition }}
+       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+@@ -69,7 +78,9 @@ jobs:
+ 
+       - name: Build signed release bundle
+         run: |
+-          ./gradlew bundleRelease \
++          TASK="bundle$(echo "${EDITION^}")Release"
++          echo "Building $TASK"
++          ./gradlew "$TASK" \
+             -PbuildNumber="$BUILD_NUMBER" \
+             -PadmobAppId="$ADMOB_APP_ID" \
+             -PadmobRewardedUnitId="$ADMOB_REWARDED_ID" \
+@@ -78,17 +89,18 @@ jobs:
+ 
+       - name: Verify signature and name the bundle
+         run: |
+-          AAB=app/build/outputs/bundle/release/app-release.aab
++          AAB=app/build/outputs/bundle/${EDITION}Release/app-${EDITION}-release.aab
+           test -f "$AAB"
+           jarsigner -verify "$AAB" | head -n 3
+           VERSION_BASE=$(grep '^VERSION_BASE=' version.properties | cut -d= -f2 | tr -d '\r')
+           VERSION="${VERSION_BASE}.${BUILD_NUMBER}"
+           mkdir -p dist
+-          cp "$AAB" "dist/MochiPets-v${VERSION}.aab"
++          cp "$AAB" "dist/MochiPets-${EDITION}-v${VERSION}.aab"
+           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+           {
+             echo "### Mochi Pets release bundle"
+             echo ""
++            echo "- Edition: \`${EDITION}\`"
+             echo "- Version name: \`${VERSION}\`"
+             echo "- Version code: \`${BUILD_NUMBER}\` (must be higher than any bundle already uploaded to Play)"
+             echo "- Commit: \`${GITHUB_SHA::7}\`"
+@@ -97,14 +109,14 @@ jobs:
+       - name: Upload AAB
+         uses: actions/upload-artifact@v4
+         with:
+-          name: MochiPets-release-v${{ env.VERSION }}
++          name: MochiPets-release-${{ env.EDITION }}-v${{ env.VERSION }}
+           path: dist/*.aab
+           retention-days: 30
+ 
+       - name: Upload R8 mapping file (for crash deobfuscation)
+         uses: actions/upload-artifact@v4
+         with:
+-          name: mapping-v${{ env.VERSION }}
+-          path: app/build/outputs/mapping/release/mapping.txt
++          name: mapping-${{ env.EDITION }}-v${{ env.VERSION }}
++          path: app/build/outputs/mapping/${{ env.EDITION }}Release/mapping.txt
+           retention-days: 30
+           if-no-files-found: warn
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index e182ed6..639a0b8 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -40,6 +40,15 @@ android {
+         buildConfig = true
+     }
+ 
++    // Two editions built from the same code:
++    //   lite: no Accessibility Service (start closed testing with this one)
++    //   full: adds the optional status bar battery pet (needs a Play Console accessibility declaration)
++    flavorDimensions += "edition"
++    productFlavors {
++        create("lite") { dimension = "edition" }
++        create("full") { dimension = "edition" }
++    }
++
+     // Release signing uses environment variables (set from GitHub secrets in CI).
+     // Without them the release bundle is built unsigned.
+     signingConfigs {
+diff --git a/app/src/full/AndroidManifest.xml b/app/src/full/AndroidManifest.xml
+new file mode 100644
+index 0000000..600f2fc
+--- /dev/null
++++ b/app/src/full/AndroidManifest.xml
+@@ -0,0 +1,29 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <application>
++
++        <!-- Settings screen for the optional status bar battery pet. Also opened from Accessibility settings. -->
++        <activity
++            android:name=".StatusBarSettingsActivity"
++            android:exported="true" />
++
++        <!--
++          Optional Accessibility Service, used ONLY to draw the battery badge on top of the status bar
++          (Android only allows accessibility services to draw there). It declares no event types and
++          cannot read window content.
++        -->
++        <service
++            android:name=".StatusBarAccessibilityService"
++            android:exported="true"
++            android:label="@string/status_bar_service_label"
++            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
++            <intent-filter>
++                <action android:name="android.accessibilityservice.AccessibilityService" />
++            </intent-filter>
++            <meta-data
++                android:name="android.accessibilityservice"
++                android:resource="@xml/status_bar_accessibility" />
++        </service>
++    </application>
++</manifest>
+diff --git a/app/src/full/java/com/mochipets/app/Edition.kt b/app/src/full/java/com/mochipets/app/Edition.kt
+new file mode 100644
+index 0000000..7d15ca3
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/Edition.kt
+@@ -0,0 +1,13 @@
++package com.mochipets.app
++
++import android.content.Context
++import android.content.Intent
++
++/** The "full" edition: adds the optional status bar battery pet (uses an Accessibility Service). */
++object Edition {
++    const val STATUS_BAR = true
++
++    fun openStatusBar(context: Context) {
++        context.startActivity(Intent(context, StatusBarSettingsActivity::class.java))
++    }
++}
+diff --git a/app/src/full/java/com/mochipets/app/FaceView.kt b/app/src/full/java/com/mochipets/app/FaceView.kt
+new file mode 100644
+index 0000000..25e6a3a
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/FaceView.kt
+@@ -0,0 +1,203 @@
++package com.mochipets.app
++
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.Path
++import android.graphics.RectF
++import android.view.View
++import kotlin.math.min
++
++/** A small pet face for the status bar badge. The expression follows the battery state. */
++class FaceView(context: Context) : View(context) {
++
++    var character: CharacterType = CharacterType.MOCHI
++    var expression: PetState = PetState.IDLE
++    var animTime: Float = 0f
++
++    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
++    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.STROKE
++        strokeCap = Paint.Cap.ROUND
++        strokeJoin = Paint.Join.ROUND
++    }
++    private val rect = RectF()
++    private val path = Path()
++
++    private val outline = Color.parseColor("#B79AA8")
++    private val ink = Color.parseColor("#3A2A33")
++    private val pink = Color.parseColor("#FF8FB1")
++    private val innerEar = Color.parseColor("#FFC2D1")
++    private val cheek = Color.parseColor("#FFC9D8")
++
++    private enum class Eyes { OPEN, CLOSED, HAPPY }
++
++    private fun eyes(): Eyes = when {
++        expression == PetState.SLEEP -> Eyes.CLOSED
++        expression == PetState.REACT -> Eyes.HAPPY
++        (animTime % 4.8f) < 0.12f -> Eyes.CLOSED
++        else -> Eyes.OPEN
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        val w = width.toFloat()
++        val h = height.toFloat()
++        if (w <= 0f || h <= 0f) return
++        val r = min(w, h) * 0.38f
++        val cx = w / 2f
++        val sw = (r * 0.09f).coerceAtLeast(1f)
++        when (character) {
++            CharacterType.MOCHI -> cat(canvas, cx, h / 2f + r * 0.15f, r, sw)
++            CharacterType.BHOLU -> dog(canvas, cx, h / 2f, r, sw)
++            CharacterType.JELLY -> jelly(canvas, cx, h / 2f + r * 0.1f, r, sw)
++            CharacterType.GHOST -> ghost(canvas, cx, h / 2f, r, sw)
++        }
++    }
++
++    // ---------- helpers ----------
++
++    private fun oval(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, stroke: Int = 0, sw: Float = 0f) {
++        rect.set(l, t, r, b)
++        fill.color = color
++        c.drawOval(rect, fill)
++        if (sw > 0f) {
++            line.color = stroke
++            line.strokeWidth = sw
++            c.drawOval(rect, line)
++        }
++    }
++
++    private fun triangle(
++        c: Canvas, color: Int, stroke: Int, sw: Float,
++        x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float
++    ) {
++        path.reset()
++        path.moveTo(x1, y1)
++        path.lineTo(x2, y2)
++        path.lineTo(x3, y3)
++        path.close()
++        fill.color = color
++        c.drawPath(path, fill)
++        if (sw > 0f) {
++            line.color = stroke
++            line.strokeWidth = sw
++            c.drawPath(path, line)
++        }
++    }
++
++    private fun arc(c: Canvas, x: Float, y: Float, rr: Float, up: Boolean, color: Int, sw: Float) {
++        path.reset()
++        path.moveTo(x - rr, y)
++        path.quadTo(x, if (up) y - rr * 1.6f else y + rr * 1.6f, x + rr, y)
++        line.color = color
++        line.strokeWidth = sw
++        c.drawPath(path, line)
++    }
++
++    private fun eyePair(c: Canvas, lx: Float, rx: Float, y: Float, rr: Float, color: Int, sw: Float) {
++        for (x in floatArrayOf(lx, rx)) singleEye(c, x, y, rr, color, sw)
++    }
++
++    private fun singleEye(c: Canvas, x: Float, y: Float, rr: Float, color: Int, sw: Float) {
++        when (eyes()) {
++            Eyes.OPEN -> {
++                oval(c, x - rr * 0.8f, y - rr, x + rr * 0.8f, y + rr, color)
++                oval(c, x + rr * 0.05f, y - rr * 0.65f, x + rr * 0.45f, y - rr * 0.2f, Color.WHITE)
++            }
++            Eyes.CLOSED -> arc(c, x, y, rr * 0.8f, false, color, sw)
++            Eyes.HAPPY -> arc(c, x, y, rr * 0.8f, true, color, sw)
++        }
++    }
++
++    // ---------- characters ----------
++
++    private fun cat(c: Canvas, cx: Float, cy: Float, r: Float, sw: Float) {
++        triangle(c, Color.WHITE, outline, sw, cx - r * 0.95f, cy - r * 0.10f, cx - r * 0.70f, cy - r * 1.35f, cx - r * 0.05f, cy - r * 0.80f)
++        triangle(c, Color.WHITE, outline, sw, cx + r * 0.95f, cy - r * 0.10f, cx + r * 0.70f, cy - r * 1.35f, cx + r * 0.05f, cy - r * 0.80f)
++        triangle(c, innerEar, 0, 0f, cx - r * 0.78f, cy - r * 0.35f, cx - r * 0.66f, cy - r * 1.02f, cx - r * 0.32f, cy - r * 0.72f)
++        triangle(c, innerEar, 0, 0f, cx + r * 0.78f, cy - r * 0.35f, cx + r * 0.66f, cy - r * 1.02f, cx + r * 0.32f, cy - r * 0.72f)
++        oval(c, cx - r, cy - r * 0.9f, cx + r, cy + r * 0.9f, Color.WHITE, outline, sw)
++        eyePair(c, cx - r * 0.42f, cx + r * 0.42f, cy - r * 0.02f, r * 0.12f, ink, sw * 1.2f)
++        oval(c, cx - r * 0.81f, cy + r * 0.22f, cx - r * 0.55f, cy + r * 0.42f, cheek)
++        oval(c, cx + r * 0.55f, cy + r * 0.22f, cx + r * 0.81f, cy + r * 0.42f, cheek)
++        oval(c, cx - r * 0.06f, cy + r * 0.18f, cx + r * 0.06f, cy + r * 0.28f, pink)
++        line.color = ink
++        line.strokeWidth = sw * 0.6f
++        rect.set(cx - r * 0.18f, cy + r * 0.22f, cx, cy + r * 0.42f)
++        c.drawArc(rect, 0f, 180f, false, line)
++        rect.set(cx, cy + r * 0.22f, cx + r * 0.18f, cy + r * 0.42f)
++        c.drawArc(rect, 0f, 180f, false, line)
++        // scarf
++        rect.set(cx - r * 0.75f, cy + r * 0.66f, cx + r * 0.75f, cy + r * 1.05f)
++        fill.color = pink
++        c.drawRoundRect(rect, r * 0.15f, r * 0.15f, fill)
++        line.color = outline
++        line.strokeWidth = sw
++        c.drawRoundRect(rect, r * 0.15f, r * 0.15f, line)
++    }
++
++    private fun dog(c: Canvas, cx: Float, cy: Float, r: Float, sw: Float) {
++        val fur = Color.parseColor("#C98B52")
++        val dark = Color.parseColor("#9A6439")
++        val snout = Color.parseColor("#F3D9B1")
++        val edge = Color.parseColor("#5B3A21")
++        val eyeInk = Color.parseColor("#2B1B12")
++        oval(c, cx + r * 0.35f, cy - r * 1.0f, cx + r * 1.0f, cy + r * 0.1f, dark, edge, sw)
++        oval(c, cx - r, cy - r, cx + r, cy + r, fur, edge, sw)
++        oval(c, cx - r * 0.2f, cy - r * 0.15f, cx + r * 1.0f, cy + r * 0.8f, snout, edge, sw)
++        oval(c, cx + r * 0.62f, cy - r * 0.02f, cx + r * 0.86f, cy + r * 0.2f, eyeInk)
++        singleEye(c, cx - r * 0.165f, cy - r * 0.265f, r * 0.19f, eyeInk, sw * 1.2f)
++        oval(c, cx - r * 1.0f, cy - r * 0.95f, cx - r * 0.2f, cy + r * 0.4f, dark, edge, sw)
++        oval(c, cx - r * 0.82f, cy - r * 0.72f, cx - r * 0.38f, cy - r * 0.28f, Color.WHITE)
++    }
++
++    private fun jelly(c: Canvas, cx: Float, cy: Float, r: Float, sw: Float) {
++        val body = Color.parseColor("#8EE3C8")
++        val edge = Color.parseColor("#3FAF93")
++        val eyeInk = Color.parseColor("#1F3B33")
++        rect.set(cx - r, cy - r * 0.95f, cx + r, cy + r * 0.75f)
++        fill.color = body
++        c.drawRoundRect(rect, r * 0.85f, r * 0.85f, fill)
++        line.color = edge
++        line.strokeWidth = sw
++        c.drawRoundRect(rect, r * 0.85f, r * 0.85f, line)
++        oval(c, cx - r * 0.6f, cy - r * 0.7f, cx - r * 0.22f, cy - r * 0.38f, Color.argb(160, 255, 255, 255))
++        eyePair(c, cx - r * 0.38f, cx + r * 0.38f, cy + r * 0.07f, r * 0.18f, eyeInk, sw * 1.2f)
++        oval(c, cx - r * 0.8f, cy + r * 0.28f, cx - r * 0.56f, cy + r * 0.46f, cheek)
++        oval(c, cx + r * 0.56f, cy + r * 0.28f, cx + r * 0.8f, cy + r * 0.46f, cheek)
++        line.color = eyeInk
++        line.strokeWidth = sw * 0.6f
++        rect.set(cx - r * 0.17f, cy + r * 0.18f, cx + r * 0.17f, cy + r * 0.46f)
++        c.drawArc(rect, 20f, 140f, false, line)
++    }
++
++    private fun ghost(c: Canvas, cx: Float, cy: Float, r: Float, sw: Float) {
++        val body = Color.parseColor("#F6F2FF")
++        val edge = Color.parseColor("#B8A9D9")
++        val eyeInk = Color.parseColor("#3B2F55")
++        val k = 2.5f * r
++        fun gx(u: Float): Float = cx + (u - 0.5f) * k
++        fun gy(v: Float): Float = cy + (v - 0.575f) * k
++        path.reset()
++        path.moveTo(gx(0.18f), gy(0.88f))
++        path.cubicTo(gx(0.10f), gy(0.50f), gx(0.28f), gy(0.18f), gx(0.50f), gy(0.18f))
++        path.cubicTo(gx(0.72f), gy(0.18f), gx(0.90f), gy(0.50f), gx(0.82f), gy(0.88f))
++        var x = 0.82f
++        for (i in 0 until 4) {
++            path.quadTo(gx(x - 0.08f), gy(0.97f), gx(x - 0.16f), gy(0.88f))
++            x -= 0.16f
++        }
++        path.close()
++        fill.color = body
++        c.drawPath(path, fill)
++        line.color = edge
++        line.strokeWidth = sw
++        c.drawPath(path, line)
++        eyePair(c, gx(0.39f), gx(0.61f), gy(0.50f), r * 0.15f, eyeInk, sw * 1.2f)
++        oval(c, gx(0.31f) - r * 0.09f, gy(0.60f) - r * 0.09f, gx(0.31f) + r * 0.09f, gy(0.60f) + r * 0.09f, cheek)
++        oval(c, gx(0.69f) - r * 0.09f, gy(0.60f) - r * 0.09f, gx(0.69f) + r * 0.09f, gy(0.60f) + r * 0.09f, cheek)
++        val mouth = if (expression == PetState.REACT) r * 0.075f else r * 0.045f
++        oval(c, gx(0.5f) - mouth, gy(0.62f) - mouth, gx(0.5f) + mouth, gy(0.62f) + mouth, eyeInk)
++    }
++}
+diff --git a/app/src/full/java/com/mochipets/app/StatusBadgeView.kt b/app/src/full/java/com/mochipets/app/StatusBadgeView.kt
+new file mode 100644
+index 0000000..a552fef
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/StatusBadgeView.kt
+@@ -0,0 +1,63 @@
++package com.mochipets.app
++
++import android.content.Context
++import android.graphics.Typeface
++import android.graphics.drawable.GradientDrawable
++import android.util.TypedValue
++import android.view.Gravity
++import android.view.View
++import android.widget.LinearLayout
++import android.widget.TextView
++
++/** The badge drawn on top of the status bar: a small pet face and the battery percentage. */
++class StatusBadgeView(context: Context) : LinearLayout(context) {
++
++    private val face = FaceView(context)
++    private val label = TextView(context)
++
++    init {
++        orientation = HORIZONTAL
++        gravity = Gravity.CENTER
++        label.includeFontPadding = false
++        label.typeface = Typeface.DEFAULT_BOLD
++        label.setSingleLine(true)
++        addView(face)
++        addView(label)
++    }
++
++    fun apply(cfg: StatusBarPrefs.Config, character: CharacterType, level: Int, charging: Boolean) {
++        val d = resources.displayMetrics.density
++        val heightPx = (cfg.heightDp * d).toInt()
++        val pad = (2 * d).toInt()
++
++        background = if (cfg.bg == StatusBarPrefs.BG_NONE) {
++            null
++        } else {
++            GradientDrawable().apply {
++                setColor(StatusBarPrefs.backgroundColor(cfg.bg))
++                cornerRadius = 3 * d
++            }
++        }
++        setPadding(pad, 0, pad, 0)
++
++        val faceSize = (heightPx - 2 * pad).coerceAtLeast(1)
++        face.layoutParams = LayoutParams(faceSize, faceSize)
++        face.visibility = if (cfg.style == StatusBarPrefs.STYLE_PERCENT_ONLY) View.GONE else View.VISIBLE
++        label.visibility = if (cfg.style == StatusBarPrefs.STYLE_PET_ONLY) View.GONE else View.VISIBLE
++        val labelParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
++        labelParams.leftMargin = if (face.visibility == View.VISIBLE) (2 * d).toInt() else 0
++        label.layoutParams = labelParams
++        label.setTextSize(TypedValue.COMPLEX_UNIT_PX, heightPx * 0.5f)
++        label.setTextColor(StatusBarPrefs.textColor(cfg.bg, level))
++        label.text = level.toString() + "%"
++
++        face.character = character
++        face.expression = StatusBarPrefs.petStateFor(level, charging)
++        face.invalidate()
++    }
++
++    fun tick(animTime: Float) {
++        face.animTime = animTime
++        face.invalidate()
++    }
++}
+diff --git a/app/src/full/java/com/mochipets/app/StatusBarAccessibilityService.kt b/app/src/full/java/com/mochipets/app/StatusBarAccessibilityService.kt
+new file mode 100644
+index 0000000..6afafaf
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/StatusBarAccessibilityService.kt
+@@ -0,0 +1,215 @@
++package com.mochipets.app
++
++import android.accessibilityservice.AccessibilityService
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.SharedPreferences
++import android.content.IntentFilter
++import android.graphics.PixelFormat
++import android.os.BatteryManager
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.view.Gravity
++import android.view.View
++import android.view.WindowInsets
++import android.view.WindowManager
++import android.view.accessibility.AccessibilityEvent
++import androidx.core.content.ContextCompat
++
++/**
++ * Optional Accessibility Service. It has exactly one job: draw the battery badge on top of the
++ * status bar (Android only lets accessibility services draw there).
++ *
++ * It declares no event types and cannot retrieve window content, so it never sees what is on screen.
++ */
++class StatusBarAccessibilityService : AccessibilityService() {
++
++    companion object {
++        @Volatile
++        var isRunning = false
++    }
++
++    private lateinit var wm: WindowManager
++    private lateinit var prefs: SharedPreferences
++    private var badge: StatusBadgeView? = null
++    private var params: WindowManager.LayoutParams? = null
++    private var level = 100
++    private var charging = false
++    private var animTime = 0f
++    private var screenOn = true
++    private val handler = Handler(Looper.getMainLooper())
++
++    private val ticker = object : Runnable {
++        override fun run() {
++            animTime += 0.25f
++            badge?.tick(animTime)
++            handler.postDelayed(this, 250L)
++        }
++    }
++
++    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
++        if (key != null && (key.startsWith("sb_") || key == Prefs.KEY_CHARACTER)) {
++            handler.post { refresh() }
++        }
++    }
++
++    private val receiver = object : BroadcastReceiver() {
++        override fun onReceive(context: Context?, intent: Intent?) {
++            when (intent?.action) {
++                Intent.ACTION_BATTERY_CHANGED -> {
++                    readBattery(intent)
++                    refresh()
++                }
++                Intent.ACTION_SCREEN_OFF -> {
++                    screenOn = false
++                    handler.removeCallbacks(ticker)
++                }
++                Intent.ACTION_SCREEN_ON -> {
++                    screenOn = true
++                    startTicker()
++                }
++            }
++        }
++    }
++
++    override fun onServiceConnected() {
++        super.onServiceConnected()
++        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
++        prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE)
++        prefs.registerOnSharedPreferenceChangeListener(prefListener)
++
++        val filter = IntentFilter().apply {
++            addAction(Intent.ACTION_BATTERY_CHANGED)
++            addAction(Intent.ACTION_SCREEN_OFF)
++            addAction(Intent.ACTION_SCREEN_ON)
++        }
++        val sticky = ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
++        if (sticky != null) readBattery(sticky)
++
++        isRunning = true
++        refresh()
++        startTicker()
++    }
++
++    // This service listens to no events.
++    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
++
++    override fun onInterrupt() {}
++
++    override fun onUnbind(intent: Intent?): Boolean {
++        cleanup()
++        return super.onUnbind(intent)
++    }
++
++    override fun onDestroy() {
++        cleanup()
++        super.onDestroy()
++    }
++
++    private fun cleanup() {
++        isRunning = false
++        handler.removeCallbacks(ticker)
++        try {
++            prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
++        } catch (e: Exception) {
++            // not registered
++        }
++        try {
++            unregisterReceiver(receiver)
++        } catch (e: Exception) {
++            // not registered
++        }
++        removeBadge()
++    }
++
++    private fun startTicker() {
++        handler.removeCallbacks(ticker)
++        if (screenOn && badge != null) handler.postDelayed(ticker, 250L)
++    }
++
++    private fun readBattery(intent: Intent) {
++        val l = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
++        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
++        if (l >= 0 && scale > 0) level = l * 100 / scale
++        charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING
++    }
++
++    private fun removeBadge() {
++        badge?.let {
++            try {
++                wm.removeView(it)
++            } catch (e: Exception) {
++                // already gone
++            }
++        }
++        badge = null
++        params = null
++    }
++
++    /** Creates, updates or removes the badge from the saved settings. */
++    private fun refresh() {
++        val cfg = StatusBarPrefs.load(prefs)
++        if (!cfg.enabled) {
++            removeBadge()
++            return
++        }
++        val d = resources.displayMetrics.density
++        var view = badge
++        var lp = params
++        if (view == null || lp == null) {
++            view = StatusBadgeView(this)
++            lp = WindowManager.LayoutParams(
++                (cfg.widthDp * d).toInt(),
++                (cfg.heightDp * d).toInt(),
++                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
++                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
++                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
++                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
++                PixelFormat.TRANSLUCENT
++            )
++            lp.gravity = Gravity.TOP or Gravity.END
++            if (Build.VERSION.SDK_INT >= 30) {
++                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++            } else if (Build.VERSION.SDK_INT >= 28) {
++                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
++            }
++            lp.x = (cfg.endDp * d).toInt()
++            lp.y = (cfg.topDp * d).toInt()
++            try {
++                wm.addView(view, lp)
++            } catch (e: Exception) {
++                return
++            }
++            badge = view
++            params = lp
++            startTicker()
++        } else {
++            lp.width = (cfg.widthDp * d).toInt()
++            lp.height = (cfg.heightDp * d).toInt()
++            lp.x = (cfg.endDp * d).toInt()
++            lp.y = (cfg.topDp * d).toInt()
++            try {
++                wm.updateViewLayout(view, lp)
++            } catch (e: Exception) {
++                // view already removed
++            }
++        }
++
++        // Experimental, off by default: hide the badge while the status bar itself is hidden (full-screen apps).
++        if (cfg.hideInFullscreen && Build.VERSION.SDK_INT >= 30) {
++            view.setOnApplyWindowInsetsListener { v, insets ->
++                v.visibility = if (insets.isVisible(WindowInsets.Type.statusBars())) View.VISIBLE else View.INVISIBLE
++                insets
++            }
++            view.requestApplyInsets()
++        } else {
++            view.setOnApplyWindowInsetsListener(null)
++            view.visibility = View.VISIBLE
++        }
++
++        view.apply(cfg, Unlocks.selected(prefs), level, charging)
++    }
++}
+diff --git a/app/src/full/java/com/mochipets/app/StatusBarPrefs.kt b/app/src/full/java/com/mochipets/app/StatusBarPrefs.kt
+new file mode 100644
+index 0000000..1d3ab94
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/StatusBarPrefs.kt
+@@ -0,0 +1,84 @@
++package com.mochipets.app
++
++import android.content.SharedPreferences
++
++/** Settings and small rules for the status bar battery badge. Pure logic, easy to test. */
++object StatusBarPrefs {
++    const val KEY_CONSENT = "sb_consent"
++    const val KEY_ENABLED = "sb_enabled"
++    const val KEY_STYLE = "sb_style"
++    const val KEY_BG = "sb_bg"
++    const val KEY_WIDTH = "sb_width_dp"
++    const val KEY_HEIGHT = "sb_height_dp"
++    const val KEY_END = "sb_end_dp"
++    const val KEY_TOP = "sb_top_dp"
++    const val KEY_HIDE_FULLSCREEN = "sb_hide_fs"
++
++    const val STYLE_PET_PERCENT = 0
++    const val STYLE_PET_ONLY = 1
++    const val STYLE_PERCENT_ONLY = 2
++
++    const val BG_BLACK = 0
++    const val BG_WHITE = 1
++    const val BG_GRAY = 2
++    const val BG_NONE = 3
++
++    const val DEFAULT_WIDTH = 46
++    const val MIN_WIDTH = 20
++    const val MAX_WIDTH = 100
++    const val DEFAULT_HEIGHT = 24
++    const val MIN_HEIGHT = 14
++    const val MAX_HEIGHT = 48
++    const val DEFAULT_END = 8
++    const val MIN_END = 0
++    const val MAX_END = 120
++    const val DEFAULT_TOP = 0
++    const val MIN_TOP = 0
++    const val MAX_TOP = 24
++
++    const val LOW_BATTERY = 15
++
++    class Config(
++        val enabled: Boolean,
++        val style: Int,
++        val bg: Int,
++        val widthDp: Int,
++        val heightDp: Int,
++        val endDp: Int,
++        val topDp: Int,
++        val hideInFullscreen: Boolean
++    )
++
++    fun load(p: SharedPreferences): Config = Config(
++        enabled = p.getBoolean(KEY_ENABLED, true),
++        style = p.getInt(KEY_STYLE, STYLE_PET_PERCENT).coerceIn(STYLE_PET_PERCENT, STYLE_PERCENT_ONLY),
++        bg = p.getInt(KEY_BG, BG_BLACK).coerceIn(BG_BLACK, BG_NONE),
++        widthDp = p.getInt(KEY_WIDTH, DEFAULT_WIDTH).coerceIn(MIN_WIDTH, MAX_WIDTH),
++        heightDp = p.getInt(KEY_HEIGHT, DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, MAX_HEIGHT),
++        endDp = p.getInt(KEY_END, DEFAULT_END).coerceIn(MIN_END, MAX_END),
++        topDp = p.getInt(KEY_TOP, DEFAULT_TOP).coerceIn(MIN_TOP, MAX_TOP),
++        hideInFullscreen = p.getBoolean(KEY_HIDE_FULLSCREEN, false)
++    )
++
++    fun hasConsent(p: SharedPreferences): Boolean = p.getBoolean(KEY_CONSENT, false)
++
++    /** Face shown for a battery state: happy while charging, sleepy when low, otherwise normal. */
++    fun petStateFor(level: Int, charging: Boolean): PetState = when {
++        charging -> PetState.REACT
++        level <= LOW_BATTERY -> PetState.SLEEP
++        else -> PetState.IDLE
++    }
++
++    fun backgroundColor(bg: Int): Int = when (bg) {
++        BG_BLACK -> 0xFF000000.toInt()
++        BG_WHITE -> 0xFFFFFFFF.toInt()
++        BG_GRAY -> 0xFF3A3A3A.toInt()
++        else -> 0
++    }
++
++    fun textColor(bg: Int, level: Int): Int = when {
++        level <= LOW_BATTERY -> 0xFFFF5C5C.toInt()
++        bg == BG_WHITE -> 0xFF1B1B1B.toInt()
++        else -> 0xFFFFFFFF.toInt()
++    }
++}
+diff --git a/app/src/full/java/com/mochipets/app/StatusBarSettingsActivity.kt b/app/src/full/java/com/mochipets/app/StatusBarSettingsActivity.kt
+new file mode 100644
+index 0000000..a8c81d0
+--- /dev/null
++++ b/app/src/full/java/com/mochipets/app/StatusBarSettingsActivity.kt
+@@ -0,0 +1,306 @@
++package com.mochipets.app
++
++import android.app.Activity
++import android.app.AlertDialog
++import android.content.ComponentName
++import android.content.Intent
++import android.content.IntentFilter
++import android.content.SharedPreferences
++import android.graphics.Color
++import android.os.BatteryManager
++import android.os.Build
++import android.os.Bundle
++import android.provider.Settings
++import android.view.Gravity
++import android.view.View
++import android.view.ViewGroup
++import android.view.WindowInsets
++import android.widget.Button
++import android.widget.CheckBox
++import android.widget.FrameLayout
++import android.widget.LinearLayout
++import android.widget.RadioButton
++import android.widget.RadioGroup
++import android.widget.ScrollView
++import android.widget.SeekBar
++import android.widget.TextView
++
++/**
++ * Settings for the optional status bar battery pet.
++ * Shows the required in-app disclosure and asks for consent before sending the user to Accessibility settings.
++ */
++class StatusBarSettingsActivity : Activity() {
++
++    private lateinit var prefs: SharedPreferences
++    private lateinit var statusText: TextView
++    private lateinit var turnOnButton: Button
++    private lateinit var preview: StatusBadgeView
++    private val ink = Color.parseColor("#3A2A33")
++    private var level = 100
++    private var charging = false
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE)
++        readBattery()
++
++        val pad = dp(20)
++        val root = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(pad, pad * 2, pad, pad)
++            setBackgroundColor(Color.parseColor("#FFF7FA"))
++        }
++
++        root.addView(TextView(this).apply {
++            text = "Status bar battery pet"
++            textSize = 26f
++            setTextColor(ink)
++        })
++        root.addView(TextView(this).apply {
++            text = "Shows your pet and battery level on top of your phone's status bar. " +
++                "Android only lets an accessibility service draw there, so this optional feature needs one."
++            textSize = 14f
++            setTextColor(Color.parseColor("#7A6A73"))
++            setPadding(0, dp(6), 0, dp(12))
++        })
++
++        statusText = TextView(this).apply {
++            textSize = 16f
++            setTextColor(ink)
++        }
++        root.addView(statusText)
++
++        turnOnButton = Button(this).apply {
++            setOnClickListener { onTurnOnClicked() }
++        }
++        root.addView(turnOnButton)
++
++        // live preview on a dark strip, like the real status bar
++        preview = StatusBadgeView(this)
++        val strip = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#222222")) }
++        strip.addView(
++            preview,
++            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
++                gravity = Gravity.END or Gravity.CENTER_VERTICAL
++                setMargins(dp(12), dp(10), dp(12), dp(10))
++            }
++        )
++        root.addView(TextView(this).apply {
++            text = "Preview"
++            setTextColor(ink)
++            setPadding(0, dp(14), 0, dp(4))
++        })
++        root.addView(strip)
++
++        root.addView(CheckBox(this).apply {
++            text = "Show the badge"
++            setTextColor(ink)
++            isChecked = prefs.getBoolean(StatusBarPrefs.KEY_ENABLED, true)
++            setOnCheckedChangeListener { _, checked ->
++                prefs.edit().putBoolean(StatusBarPrefs.KEY_ENABLED, checked).apply()
++            }
++        })
++
++        addTitle(root, "Style")
++        root.addView(
++            radioGroup(
++                listOf("Pet and percent", "Pet only", "Percent only"),
++                prefs.getInt(StatusBarPrefs.KEY_STYLE, StatusBarPrefs.STYLE_PET_PERCENT)
++            ) { prefs.edit().putInt(StatusBarPrefs.KEY_STYLE, it).apply(); refreshPreview() }
++        )
++
++        addTitle(root, "Background (it covers your phone's own battery icon)")
++        root.addView(
++            radioGroup(
++                listOf("Black", "White", "Dark gray", "None (do not cover)"),
++                prefs.getInt(StatusBarPrefs.KEY_BG, StatusBarPrefs.BG_BLACK)
++            ) { prefs.edit().putInt(StatusBarPrefs.KEY_BG, it).apply(); refreshPreview() }
++        )
++
++        addTitle(root, "Move and resize until it covers your battery icon")
++        addSlider(root, "Width", StatusBarPrefs.KEY_WIDTH, StatusBarPrefs.MIN_WIDTH, StatusBarPrefs.MAX_WIDTH, StatusBarPrefs.DEFAULT_WIDTH)
++        addSlider(root, "Height", StatusBarPrefs.KEY_HEIGHT, StatusBarPrefs.MIN_HEIGHT, StatusBarPrefs.MAX_HEIGHT, StatusBarPrefs.DEFAULT_HEIGHT)
++        addSlider(root, "Distance from the right edge", StatusBarPrefs.KEY_END, StatusBarPrefs.MIN_END, StatusBarPrefs.MAX_END, StatusBarPrefs.DEFAULT_END)
++        addSlider(root, "Distance from the top", StatusBarPrefs.KEY_TOP, StatusBarPrefs.MIN_TOP, StatusBarPrefs.MAX_TOP, StatusBarPrefs.DEFAULT_TOP)
++
++        root.addView(CheckBox(this).apply {
++            text = "Hide in full-screen apps (experimental)"
++            setTextColor(ink)
++            isChecked = prefs.getBoolean(StatusBarPrefs.KEY_HIDE_FULLSCREEN, false)
++            setOnCheckedChangeListener { _, checked ->
++                prefs.edit().putBoolean(StatusBarPrefs.KEY_HIDE_FULLSCREEN, checked).apply()
++            }
++        })
++
++        root.addView(TextView(this).apply {
++            text = "Tip: the badge is drawn above the status bar, so the position differs between phones. " +
++                "If your phone's battery icon is on the left or in the middle, use the sliders. " +
++                "To turn the feature off, switch it off in Android Settings, Accessibility."
++            textSize = 13f
++            setTextColor(Color.parseColor("#7A6A73"))
++            setPadding(0, dp(16), 0, 0)
++        })
++
++        val scroll = ScrollView(this).apply {
++            clipToPadding = false
++            addView(root)
++        }
++        scroll.setOnApplyWindowInsetsListener { _, insets ->
++            val bars = systemBarInsets(insets)
++            root.setPadding(pad, bars.first + dp(16), pad, bars.second + pad)
++            insets
++        }
++        setContentView(scroll)
++        refreshPreview()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        readBattery()
++        refreshStatus()
++        refreshPreview()
++    }
++
++    @Suppress("DEPRECATION")
++    private fun systemBarInsets(insets: WindowInsets): Pair<Int, Int> {
++        return if (Build.VERSION.SDK_INT >= 30) {
++            val bars = insets.getInsets(WindowInsets.Type.systemBars())
++            Pair(bars.top, bars.bottom)
++        } else {
++            Pair(insets.systemWindowInsetTop, insets.systemWindowInsetBottom)
++        }
++    }
++
++    // ---------- Accessibility: disclosure, consent, status ----------
++
++    private fun isServiceEnabled(): Boolean {
++        if (StatusBarAccessibilityService.isRunning) return true
++        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
++        val me = ComponentName(this, StatusBarAccessibilityService::class.java)
++        val full = me.flattenToString()
++        val short = me.flattenToShortString()
++        return enabled.split(':').any { it.equals(full, ignoreCase = true) || it.equals(short, ignoreCase = true) }
++    }
++
++    private fun refreshStatus() {
++        val on = isServiceEnabled()
++        statusText.text = if (on) {
++            "Status: ON. The badge is drawn on your status bar."
++        } else {
++            "Status: OFF. Turn it on to see the badge."
++        }
++        turnOnButton.text = if (on) "Open Accessibility settings" else "Turn on"
++    }
++
++    private fun onTurnOnClicked() {
++        if (StatusBarPrefs.hasConsent(prefs)) {
++            openAccessibilitySettings()
++        } else {
++            showDisclosure()
++        }
++    }
++
++    /** The in-app disclosure that Google Play requires before sending a user to Accessibility settings. */
++    private fun showDisclosure() {
++        AlertDialog.Builder(this)
++            .setTitle("Allow the Accessibility Service?")
++            .setMessage(
++                "Mochi Pets will use Android's Accessibility Service for one thing only: to draw your pet and " +
++                    "battery level on top of the status bar. Android only lets accessibility services draw there.\n\n" +
++                    "What it does NOT do: it does not read your screen, other apps, messages, passwords or anything " +
++                    "you type. It does not see which apps you open, and it does not collect, store or share any data.\n\n" +
++                    "You can turn it off at any time in Android Settings, Accessibility. " +
++                    "The rest of Mochi Pets works without it."
++            )
++            .setPositiveButton("I agree") { _, _ ->
++                prefs.edit().putBoolean(StatusBarPrefs.KEY_CONSENT, true).apply()
++                openAccessibilitySettings()
++            }
++            .setNegativeButton("No thanks", null)
++            .show()
++    }
++
++    private fun openAccessibilitySettings() {
++        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
++    }
++
++    // ---------- preview and controls ----------
++
++    private fun readBattery() {
++        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
++        val l = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
++        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
++        if (l >= 0 && scale > 0) level = l * 100 / scale
++        charging = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING
++    }
++
++    private fun refreshPreview() {
++        preview.apply(StatusBarPrefs.load(prefs), Unlocks.selected(prefs), level, charging)
++        val cfg = StatusBarPrefs.load(prefs)
++        val d = resources.displayMetrics.density
++        preview.layoutParams = preview.layoutParams.also {
++            it.width = (cfg.widthDp * d).toInt()
++            it.height = (cfg.heightDp * d).toInt()
++        }
++    }
++
++    private fun addTitle(root: LinearLayout, text: String) {
++        root.addView(TextView(this).apply {
++            this.text = text
++            textSize = 16f
++            setTextColor(ink)
++            setPadding(0, dp(18), 0, dp(4))
++        })
++    }
++
++    private fun radioGroup(labels: List<String>, current: Int, onPick: (Int) -> Unit): RadioGroup {
++        val group = RadioGroup(this)
++        val ids = ArrayList<Int>()
++        for (label in labels) {
++            val rb = RadioButton(this).apply {
++                id = View.generateViewId()
++                text = label
++                setTextColor(ink)
++            }
++            ids.add(rb.id)
++            group.addView(rb)
++        }
++        group.check(ids[current.coerceIn(0, ids.size - 1)])
++        group.setOnCheckedChangeListener { _, checkedId ->
++            val index = ids.indexOf(checkedId)
++            if (index >= 0) onPick(index)
++        }
++        return group
++    }
++
++    private fun addSlider(root: LinearLayout, title: String, key: String, lo: Int, hi: Int, def: Int) {
++        val value = prefs.getInt(key, def).coerceIn(lo, hi)
++        val label = TextView(this).apply {
++            text = title + ": " + value + " dp"
++            setTextColor(ink)
++            setPadding(0, dp(10), 0, 0)
++        }
++        val bar = SeekBar(this).apply {
++            max = hi - lo
++            progress = value - lo
++        }
++        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
++                val v = lo + progress
++                label.text = title + ": " + v + " dp"
++                if (fromUser) {
++                    prefs.edit().putInt(key, v).apply()
++                    refreshPreview()
++                }
++            }
++
++            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
++
++            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
++        })
++        root.addView(label)
++        root.addView(bar)
++    }
++
++    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
++}
+diff --git a/app/src/full/res/values/strings.xml b/app/src/full/res/values/strings.xml
+new file mode 100644
+index 0000000..5cb477b
+--- /dev/null
++++ b/app/src/full/res/values/strings.xml
+@@ -0,0 +1,4 @@
++<resources>
++    <string name="status_bar_service_label">Mochi Pets status bar</string>
++    <string name="status_bar_service_description">Draws your pet and battery level on top of the status bar. It does not read your screen, other apps or anything you type, and it does not collect data.</string>
++</resources>
+diff --git a/app/src/full/res/xml/status_bar_accessibility.xml b/app/src/full/res/xml/status_bar_accessibility.xml
+new file mode 100644
+index 0000000..ba8776c
+--- /dev/null
++++ b/app/src/full/res/xml/status_bar_accessibility.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- No event types and no window content access: this service only draws an overlay. -->
++<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
++    android:accessibilityFeedbackType="feedbackGeneric"
++    android:canRetrieveWindowContent="false"
++    android:isAccessibilityTool="false"
++    android:description="@string/status_bar_service_description"
++    android:settingsActivity="com.mochipets.app.StatusBarSettingsActivity" />
+diff --git a/app/src/lite/java/com/mochipets/app/Edition.kt b/app/src/lite/java/com/mochipets/app/Edition.kt
+new file mode 100644
+index 0000000..7e3d91f
+--- /dev/null
++++ b/app/src/lite/java/com/mochipets/app/Edition.kt
+@@ -0,0 +1,13 @@
++package com.mochipets.app
++
++import android.content.Context
++
++/** The "lite" edition: no Accessibility Service and no status bar feature. */
++object Edition {
++    const val STATUS_BAR = false
++
++    @Suppress("UNUSED_PARAMETER")
++    fun openStatusBar(context: Context) {
++        // Not available in the lite edition.
++    }
++}
+diff --git a/app/src/main/java/com/mochipets/app/MainActivity.kt b/app/src/main/java/com/mochipets/app/MainActivity.kt
+index 21a6dbe..56b53d7 100644
+--- a/app/src/main/java/com/mochipets/app/MainActivity.kt
++++ b/app/src/main/java/com/mochipets/app/MainActivity.kt
+@@ -221,6 +221,12 @@ class MainActivity : Activity() {
+             text = "Pet icons for my apps"
+             setOnClickListener { startActivity(Intent(this@MainActivity, AppPickerActivity::class.java)) }
+         })
++        if (Edition.STATUS_BAR) {
++            root.addView(Button(this).apply {
++                text = "Status bar battery pet"
++                setOnClickListener { Edition.openStatusBar(this@MainActivity) }
++            })
++        }
+         perchText = TextView(this).apply {
+             textSize = 13f
+             setTextColor(Color.parseColor("#7A6A73"))
+diff --git a/docs/PLAY_ACCESSIBILITY_DECLARATION.md b/docs/PLAY_ACCESSIBILITY_DECLARATION.md
+new file mode 100644
+index 0000000..057fe6d
+--- /dev/null
++++ b/docs/PLAY_ACCESSIBILITY_DECLARATION.md
+@@ -0,0 +1,74 @@
++# Play Console: Accessibility declaration for the status bar battery pet (full edition)
++
++Use this only for the **full** edition. The **lite** edition has no Accessibility Service and needs none of this.
++Google's rules change, so read each Play Console screen and Google's Accessibility API policy before you submit.
++
++## Recommended order
++
++1. Start the closed test with the **lite** edition (GitHub Actions, Release AAB, edition: lite).
++2. While it runs, prepare this declaration, the demo video and the listing text.
++3. When the closed test is done, or when you are ready, upload the **full** edition as a new release and submit the declaration.
++4. If Google rejects the declaration, nothing is lost: keep shipping the lite edition.
++
++## What Google asks for (summary of the policy)
++
++- A prominent in-app disclosure and the user's consent before sending them to Accessibility settings. The service's own description cannot replace it. (The app does this in the Status bar battery pet screen.)
++- A declaration in Play Console that explains why the app needs the API, with a short demo video.
++- The use of the Accessibility API must be documented in the Play listing.
++- The app must not set itself as an accessibility tool. Our service sets isAccessibilityTool to false.
++- Apps should use narrower APIs when possible. For drawing above the status bar there is no narrower API: Android allows only an accessibility service to create a window there.
++
++## Declaration answers (adapt to the exact questions shown)
++
++**Is the app designed primarily to help people with disabilities (an accessibility tool)?**
++No.
++
++**What does the app use the Accessibility API for?**
++To draw a small overlay (the pet face and battery percentage) on top of the system status bar, at the position of the battery indicator, using a window of type TYPE_ACCESSIBILITY_OVERLAY. Android allows only accessibility services to draw above the status bar.
++
++**What user data does the service access, collect or share?**
++None. The service declares no accessibility event types, sets canRetrieveWindowContent to false, never reads window content, never reads which app is open, and does not record or transmit anything. The only data it reads is the battery level, using Android's standard battery broadcast, and it stays on the device.
++
++**Why can't a narrower API be used?**
++Normal overlay windows (the Display over other apps permission) are drawn below the status bar. Only an accessibility overlay can be drawn above it, so there is no alternative for this feature.
++
++**Is the feature optional and is consent obtained?**
++Yes. The feature is optional and off until the user chooses it. The app shows an in-app disclosure explaining what the service does and does not do, and asks the user to agree before opening Android's Accessibility settings. The user can turn it off at any time.
++
++## In-app disclosure text (already in the app)
++
++Mochi Pets will use Android's Accessibility Service for one thing only: to draw your pet and battery level on top of the status bar. Android only lets accessibility services draw there.
++
++What it does NOT do: it does not read your screen, other apps, messages, passwords or anything you type. It does not see which apps you open, and it does not collect, store or share any data.
++
++You can turn it off at any time in Android Settings, Accessibility. The rest of Mochi Pets works without it.
++
++## Demo video script (30 to 60 seconds, upload as an unlisted YouTube video)
++
++1. Open Mochi Pets, tap Status bar battery pet.
++2. Show the explanation text on the screen.
++3. Tap Turn on. Show the disclosure dialog, then tap I agree.
++4. Android Accessibility settings opens. Find Mochi Pets status bar and switch it on (accept Android's own confirmation).
++5. Press Home. Show the badge on the status bar with the pet and battery percentage.
++6. Open the settings again, change the style or position, and show the badge update.
++7. Turn the service off in Accessibility settings and show that the badge disappears.
++
++## Listing text to add (the policy requires documenting the use)
++
++Add this to the full description of the full edition:
++
++OPTIONAL STATUS BAR BATTERY PET
++This optional feature shows your pet and battery percentage on top of the status bar. Android only allows an accessibility service to draw there, so Mochi Pets asks you to turn on its Accessibility Service. The service is used only for drawing this badge. It does not read your screen, other apps or anything you type, and it does not collect or share any data. You can turn it off at any time in Settings, Accessibility.
++
++## Other things to update when shipping the full edition
++
++- Privacy policy: already updated in docs/index.md (section: Status bar battery pet).
++- Data safety form: no new data is collected by the service, so no new data type is declared. Re-check the form when you submit.
++- Welcome and help text in the app already say the app never reads your screen. The status bar screen explains the Accessibility Service separately.
++
++## Known limits of the feature
++
++- The badge covers an area of the status bar. Phones place the battery icon differently, so the user may need to move and resize it with the sliders.
++- The background is a solid color the user picks, so on apps with a different status bar color the badge may look like a box. Choose None to avoid covering the real icon.
++- The hide in full-screen apps option is experimental and off by default.
++- On Android 17 phones with Advanced Protection Mode, Android blocks accessibility services that are not accessibility tools, so the feature will not work there.
+diff --git a/docs/index.md b/docs/index.md
+index e3e3e7e..eac83e2 100644
+--- a/docs/index.md
++++ b/docs/index.md
+@@ -13,6 +13,14 @@ We do not collect, store or sell personal information. The app has no accounts a
+ - **Display over other apps:** used only to draw your pet on your screen. The app does not read, record or capture what is on your screen or inside other apps.
+ - **Foreground service and notifications:** a small notification is shown while your pet is on screen, so you can open the app or stop the pet.
+ - **Internet:** used only to load ads and the consent form described below.
++- **Accessibility Service (optional, only in the edition that includes the status bar feature):** used only to draw your pet and battery level on top of the status bar. It does not read your screen, other apps, messages, passwords or anything you type, and it does not collect or share any data. See the next section.
++- **App list (optional feature):** when you use Pet icons, the app lists the launchable apps on your phone so you can pick one. The list stays on your device.
++
++## Status bar battery pet (optional)
++
++Some versions of Mochi Pets include an optional feature that shows your pet and battery percentage on top of the status bar. Android only allows an accessibility service to draw there, so this feature asks you to turn on the Mochi Pets Accessibility Service.
++
++Before you are sent to Android's Accessibility settings, the app explains this and asks for your consent. The service is limited to drawing the badge: it declares no accessibility event types and cannot read window content, so it does not see what is on your screen, which apps you open, or what you type. It does not collect, store or share any data. You can turn it off at any time in Android Settings, Accessibility, and the rest of the app works without it.
+ 
+ ## Ads
+ 
+diff --git a/scripts/build_apk.ps1 b/scripts/build_apk.ps1
+index 14bae0b..aa06450 100644
+--- a/scripts/build_apk.ps1
++++ b/scripts/build_apk.ps1
+@@ -12,10 +12,10 @@ if (-not (Test-Path "local.properties")) {
+     Write-Host "Wrote local.properties (sdk.dir=$sdkEsc)"
+ }
+ 
+-& .\gradlew.bat assembleDebug
++& .\gradlew.bat assembleFullDebug
+ if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
+ 
+ New-Item -ItemType Directory -Force -Path dist | Out-Null
+-Copy-Item "app\build\outputs\apk\debug\app-debug.apk" "dist\MochiPets-debug.apk" -Force
++Copy-Item "app\build\outputs\apk\full\debug\app-full-debug.apk" "dist\MochiPets-debug.apk" -Force
+ Get-Item "dist\MochiPets-debug.apk" | Format-List Name, Length
+ Write-Host "APK ready: dist\MochiPets-debug.apk"
+diff --git a/scripts/build_apk.sh b/scripts/build_apk.sh
+index eaa5651..a51aa5a 100755
+--- a/scripts/build_apk.sh
++++ b/scripts/build_apk.sh
+@@ -3,8 +3,8 @@ set -e
+ cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+ export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
+ [ -f local.properties ] || echo "sdk.dir=$ANDROID_HOME" > local.properties
+-./gradlew assembleDebug
++./gradlew assembleFullDebug
+ mkdir -p dist
+-cp app/build/outputs/apk/debug/app-debug.apk dist/MochiPets-debug.apk
++cp app/build/outputs/apk/full/debug/app-full-debug.apk dist/MochiPets-debug.apk
+ ls -lh dist/MochiPets-debug.apk
+ echo "APK ready: dist/MochiPets-debug.apk"

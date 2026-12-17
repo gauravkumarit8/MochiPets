@@ -40,6 +40,15 @@ android {
         buildConfig = true
     }
 
+    // Two editions built from the same code:
+    //   lite: no Accessibility Service (start closed testing with this one)
+    //   full: adds the optional status bar battery pet (needs a Play Console accessibility declaration)
+    flavorDimensions += "edition"
+    productFlavors {
+        create("lite") { dimension = "edition" }
+        create("full") { dimension = "edition" }
+    }
+
     // Release signing uses environment variables (set from GitHub secrets in CI).
     // Without them the release bundle is built unsigned.
     signingConfigs {
