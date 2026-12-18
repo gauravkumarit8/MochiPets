@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 
 /**
  * Which pets the user can use. Mochi is always free. Others unlock when the user has
- * watched enough rewarded ads, or has raised Mochi to the required level.
+ * watched enough rewarded ads, bought the pet, or has raised Mochi to the required level.
  */
 object Unlocks {
 
@@ -19,6 +19,7 @@ object Unlocks {
     fun isUnlocked(p: SharedPreferences, type: CharacterType): Boolean {
         if (type.adsToUnlock == 0) return true
         if (p.getBoolean("unlocked_${type.id}", false)) return true
+        if (Entitlements.ownsPet(p, type)) return true
         return PetStats.level(p, CharacterType.MOCHI.id) >= type.unlockLevel
     }
 

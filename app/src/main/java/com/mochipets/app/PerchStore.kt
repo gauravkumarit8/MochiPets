@@ -48,14 +48,14 @@ object PerchStore {
         p.edit().putString(KEY, encode(list)).apply()
     }
 
-    /** Adds or replaces a perch. Returns false if the limit of [MAX_PERCHES] would be exceeded. */
-    fun put(p: SharedPreferences, perch: Perch): Boolean {
+    /** Adds or replaces a perch. Returns false if adding a new one would exceed [limit]. */
+    fun put(p: SharedPreferences, perch: Perch, limit: Int = MAX_PERCHES): Boolean {
         val list = all(p).toMutableList()
         val index = list.indexOfFirst { it.id == perch.id }
         if (index >= 0) {
             list[index] = perch
         } else {
-            if (list.size >= MAX_PERCHES) return false
+            if (list.size >= limit.coerceAtMost(MAX_PERCHES)) return false
             list.add(perch)
         }
         save(p, list)

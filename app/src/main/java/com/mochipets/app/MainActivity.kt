@@ -297,6 +297,11 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(Button(this).apply {
+            text = "Shop and Mochi Plus"
+            setOnClickListener { startActivity(Intent(this@MainActivity, ShopActivity::class.java)) }
+        })
+
         privacyButton = Button(this).apply {
             text = "Privacy and ad settings"
             visibility = View.GONE
@@ -306,7 +311,7 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply {
             text = "Tip: tap your pet for a reaction, drag and throw it. Pets nap at night and when the battery is low. " +
-                "Bholu and Jelly unlock by watching short ads or by raising Mochi's level."
+                "New pets unlock by watching short ads, by raising Mochi's level, or in the Shop."
             setTextColor(Color.parseColor("#7A6A73"))
             setPadding(0, dp(24), 0, 0)
         })
@@ -336,7 +341,7 @@ class MainActivity : Activity() {
         setContentView(scroll)
         refreshPicker()
 
-        ads.start()
+        if (!Entitlements.adsRemoved(prefs)) ads.start()
         if (!prefs.getBoolean(Prefs.KEY_WELCOME_SEEN, false)) showWelcome()
     }
 
@@ -345,12 +350,21 @@ class MainActivity : Activity() {
         refreshUi()
         refreshPicker()
         refreshStats()
-        ads.loadRewarded()
+        if (!Entitlements.adsRemoved(prefs)) ads.loadRewarded()
+        BillingManager.onChanged = {
+            refreshPicker()
+            refreshUi()
+            refreshStats()
+        }
+        BillingManager.onMessage = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        BillingManager.connect(this)
         handler.removeCallbacks(previewTick)
         handler.post(previewTick)
     }
 
     override fun onPause() {
+        BillingManager.onChanged = null
+        BillingManager.onMessage = null
         handler.removeCallbacks(previewTick)
         super.onPause()
     }
@@ -435,16 +449,35 @@ class MainActivity : Activity() {
     }
 
     private fun showUnlockDialog(type: CharacterType) {
-        val watched = Unlocks.adsWatched(prefs, type)
+        val adsOn = !Entitlements.adsRemoved(prefs)
         val mochiLevel = PetStats.level(prefs, CharacterType.MOCHI.id)
-        val message = "Watch ${type.adsToUnlock} short ads ($watched/${type.adsToUnlock} done), " +
-            "or raise Mochi to level ${type.unlockLevel} (Mochi is level $mochiLevel now)."
-        AlertDialog.Builder(this)
+        val watched = Unlocks.adsWatched(prefs, type)
+        val message = if (adsOn) {
+            "Watch ${type.adsToUnlock} short ads ($watched/${type.adsToUnlock} done), " +
+                "raise Mochi to level ${type.unlockLevel} (Mochi is level $mochiLevel now), or buy it."
+        } else {
+            "Raise Mochi to level ${type.unlockLevel} (Mochi is level $mochiLevel now), or buy it."
+        }
+        val productId = Products.petProduct(type)
+        val price = productId?.let { BillingManager.price(it) }
+        val builder = AlertDialog.Builder(this)
             .setTitle("Unlock ${type.displayName}")
             .setMessage(message)
-            .setPositiveButton(if (ads.isReady) "Watch ad" else "Load ad") { _, _ -> watchAdFor(type) }
             .setNegativeButton("Not now", null)
-            .show()
+        if (adsOn) {
+            builder.setPositiveButton(if (ads.isReady) "Watch ad" else "Load ad") { _, _ -> watchAdFor(type) }
+        }
+        if (productId != null) {
+            builder.setNeutralButton(if (price != null) "Buy $price" else "Open Shop") { _, _ ->
+                val error = if (price != null) BillingManager.buy(this, productId) else "open-shop"
+                if (error == "open-shop") {
+                    startActivity(Intent(this, ShopActivity::class.java))
+                } else if (error != null) {
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        builder.show()
     }
 
     private fun watchAdFor(type: CharacterType) {
@@ -485,6 +518,7 @@ class MainActivity : Activity() {
             p.label.text = when {
                 unlocked && p.type.adsToUnlock == 0 -> "Free"
                 unlocked -> "Unlocked"
+                Entitlements.adsRemoved(prefs) -> "Locked"
                 else -> "Locked: ${Unlocks.adsWatched(prefs, p.type)}/${p.type.adsToUnlock} ads"
             }
         }

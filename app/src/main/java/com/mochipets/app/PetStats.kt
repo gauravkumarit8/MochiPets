@@ -71,7 +71,7 @@ object PetStats {
     fun addXp(p: SharedPreferences, id: String, amount: Int): Int {
         if (amount <= 0) return 0
         val old = p.getInt("xp_$id", 0)
-        val updated = old + amount
+        val updated = old + amount * Entitlements.xpMultiplier(p)
         p.edit().putInt("xp_$id", updated).apply()
         val before = levelForXp(old)
         val after = levelForXp(updated)

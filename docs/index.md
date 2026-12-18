@@ -29,6 +29,10 @@ The app shows rewarded video ads using Google AdMob. Ads are shown only inside t
 
 You can reset or delete your advertising ID, or opt out of ads personalisation, in your Android settings (Settings, Google, Ads). Where the law requires it (for example in the European Economic Area and the United Kingdom), the app asks for your consent using Google's consent form, and you can change your choice later using the "Privacy and ad settings" button in the app.
 
+## Purchases
+
+The app offers optional purchases (removing ads, unlocking pets, and a subscription called Mochi Plus). Payments are processed entirely by Google Play. We do not receive your payment details. To know what you have bought, the app asks Google Play for your purchases and stores the list of purchased product ids on your device. We do not run a server and do not keep an account for you.
+
 ## Children
 
 The app is not directed to children under 13, and we do not knowingly collect information from children under 13.

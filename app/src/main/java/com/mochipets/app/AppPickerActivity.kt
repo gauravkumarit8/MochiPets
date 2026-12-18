@@ -292,10 +292,14 @@ class AppPickerActivity : Activity() {
             return
         }
         val perch = Perch(item.pkg, item.pkg, item.label, type, 0.5f, 0.5f)
-        if (!PerchStore.put(prefs, perch)) {
+        if (!PerchStore.put(prefs, perch, Entitlements.perchLimit(prefs))) {
             showResult(
                 "Too many live pets",
-                "You can place up to ${PerchStore.MAX_PERCHES} live pets. Remove one first.",
+                if (Entitlements.hasPlus(prefs)) {
+                    "You can place up to ${PerchStore.MAX_PERCHES} live pets. Remove one first."
+                } else {
+                    "Free pets can sit on up to ${Entitlements.FREE_PERCHES} app icons. Remove one, or get Mochi Plus (in the Shop) for up to ${PerchStore.MAX_PERCHES}."
+                },
                 null
             )
             return

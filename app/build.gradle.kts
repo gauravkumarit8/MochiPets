@@ -97,4 +97,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("com.google.android.gms:play-services-ads:25.4.0")
     implementation("com.google.android.ump:user-messaging-platform:3.2.0")
+    // Google Play Billing (purchases and subscriptions). Needs androidx.core 1.9 or newer.
+    implementation("com.android.billingclient:billing:9.2.1")
 }
