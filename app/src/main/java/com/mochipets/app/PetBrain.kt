@@ -39,6 +39,9 @@ class PetBrain(
     var sleepiness: Float = 0f
     var speedScale: Float = 1f
 
+    /** True while the phone is playing music: the pet stays awake and bops now and then. */
+    var musicPlaying: Boolean = false
+
     /** 0.7 (sad) .. 1.2 (happy). Set by the service from the pet's happiness. */
     var moodSpeed: Float = 1f
 
@@ -85,24 +88,29 @@ class PetBrain(
 
     private fun weighted(vararg options: Pair<PetState, Float>): PetState {
         var total = 0f
-        for (o in options) total += o.second
+        for (o in options) total += o.second.coerceAtLeast(0f)
         var r = Random.nextFloat() * total
+        var last = options.first().first
         for (o in options) {
+            if (o.second <= 0f) continue
+            last = o.first
             r -= o.second
             if (r <= 0f) return o.first
         }
-        return options.last().first
+        return last
     }
 
     private fun pickNext() {
-        val sleepWeight = 8f + 70f * sleepiness
+        val sleepWeight = if (musicPlaying) 0f else 8f + 70f * sleepiness
+        val bopWeight = if (musicPlaying) 80f else 0f
         val next = when (state) {
             PetState.SLEEP, PetState.REACT -> PetState.IDLE
             else -> weighted(
                 PetState.IDLE to 20f,
                 PetState.WALK to 45f,
                 PetState.SIT to 20f,
-                PetState.SLEEP to sleepWeight
+                PetState.SLEEP to sleepWeight,
+                PetState.REACT to bopWeight
             )
         }
         enter(next)
@@ -204,6 +212,22 @@ class PetBrain(
             return
         }
         enter(PetState.REACT)
+    }
+
+    /** A happy little reaction to something good (charger plugged in, phone unlocked). Wakes a sleeping pet. */
+    fun cheer() {
+        when (state) {
+            PetState.IDLE, PetState.WALK, PetState.SIT, PetState.SLEEP -> enter(PetState.REACT)
+            else -> Unit
+        }
+    }
+
+    /** The phone was shaken: the pet is tossed into the air and lands with a squash. */
+    fun startle(rightwards: Boolean) {
+        if (state == PetState.DRAGGED) return
+        vx = (if (rightwards) 1f else -1f) * 260f * density
+        vy = -kotlin.math.sqrt(2f * gravity * 140f * density)
+        enter(PetState.FALL)
     }
 
     fun setScreen(w: Int, h: Int) {

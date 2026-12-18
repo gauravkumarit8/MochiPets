@@ -278,6 +278,16 @@ class MainActivity : Activity() {
         )
 
         root.addView(CheckBox(this).apply {
+            text = "Pet reacts to charger, unlock, music and shaking"
+            setTextColor(ink)
+            isChecked = prefs.getBoolean(Prefs.KEY_REACTIONS, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(Prefs.KEY_REACTIONS, checked).apply()
+                applyIfRunning()
+            }
+        })
+
+        root.addView(CheckBox(this).apply {
             text = "Battery saver (15 fps)"
             setTextColor(ink)
             isChecked = prefs.getBoolean(Prefs.KEY_SAVER, false)

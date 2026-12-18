@@ -12,11 +12,17 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Choreographer
@@ -97,8 +103,57 @@ class PetOverlayService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> stopLoop()
                 Intent.ACTION_SCREEN_ON -> if (petView != null || perchHolders.isNotEmpty()) startLoop()
+                Intent.ACTION_POWER_CONNECTED, Intent.ACTION_USER_PRESENT -> if (reactionsOn()) brain?.cheer()
             }
         }
+    }
+
+    // ---------- phone reactions: charger, unlock, music, shake ----------
+
+    private val shakeDetector = ShakeDetector()
+    private var sensorManager: SensorManager? = null
+    private var shakeListening = false
+    private var lastAudioNanos = 0L
+    private var musicWasPlaying = false
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val v = event.values
+            if (shakeDetector.onSample(v[0], v[1], v[2], SystemClock.uptimeMillis())) {
+                brain?.startle(Math.random() < 0.5)
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
+    private fun reactionsOn(): Boolean = statsPrefs.getBoolean(Prefs.KEY_REACTIONS, true)
+
+    private fun startShakeListening() {
+        stopShakeListening()
+        val saver = statsPrefs.getBoolean(Prefs.KEY_SAVER, false)
+        if (!reactionsOn() || saver || brain == null) return
+        val sm = sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as SensorManager).also { sensorManager = it }
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        shakeListening = sm.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun stopShakeListening() {
+        if (shakeListening) {
+            sensorManager?.unregisterListener(shakeListener)
+            shakeListening = false
+        }
+    }
+
+    /** Checks about every 3 seconds whether music is playing (no permission needed). */
+    private fun checkMusic(frameTimeNanos: Long, b: PetBrain) {
+        if (frameTimeNanos - lastAudioNanos < 3_000_000_000L) return
+        lastAudioNanos = frameTimeNanos
+        val playing = reactionsOn() &&
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
+        b.musicPlaying = playing
+        if (playing && !musicWasPlaying) b.cheer()
+        musicWasPlaying = playing
     }
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -128,6 +183,8 @@ class PetOverlayService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -167,6 +224,7 @@ class PetOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        stopShakeListening()
         handler.removeCallbacks(editTimeout)
         removeAll()
         try {
@@ -316,9 +374,11 @@ class PetOverlayService : Service() {
         running = true
         lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
+        startShakeListening()
     }
 
     private fun stopLoop() {
+        stopShakeListening()
         running = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
     }
@@ -339,6 +399,7 @@ class PetOverlayService : Service() {
             }
         }
 
+        checkMusic(frameTimeNanos, b)
         b.update(dt)
         v.state = b.state
         v.facingRight = b.facingRight
