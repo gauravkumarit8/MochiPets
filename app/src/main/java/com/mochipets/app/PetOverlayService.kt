@@ -121,6 +121,8 @@ class PetOverlayService : Service() {
             val v = event.values
             if (shakeDetector.onSample(v[0], v[1], v[2], SystemClock.uptimeMillis())) {
                 brain?.startle(Math.random() < 0.5)
+                Quests.bump(statsPrefs, currentCharacter.id, QuestType.SHAKE, System.currentTimeMillis())
+                showQuestNotice()
             }
         }
 
@@ -395,6 +397,7 @@ class PetOverlayService : Service() {
                 if (minutesRunning % 5 == 0) {
                     val lvl = PetStats.onTimeTick(statsPrefs, currentCharacter.id, System.currentTimeMillis())
                     if (lvl > 0) showLevelUp(lvl)
+                    showQuestNotice()
                 }
             }
         }
@@ -624,6 +627,13 @@ class PetOverlayService : Service() {
     private fun onPetTapped() {
         val lvl = PetStats.onTap(statsPrefs, currentCharacter.id, System.currentTimeMillis())
         if (lvl > 0) showLevelUp(lvl)
+        showQuestNotice()
+    }
+
+    private fun showQuestNotice() {
+        val msg = Quests.consumeNotice(statsPrefs) ?: return
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        PetWidget.refresh(this)
     }
 
     private fun showLevelUp(level: Int) {

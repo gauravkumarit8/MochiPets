@@ -7,4 +7,5 @@
     <string name="notif_move">Move pets</string>
     <string name="notif_lock">Lock pets</string>
     <string name="notif_text_edit">Drag your pets, then tap Lock pets</string>
+    <string name="widget_description">See your pet, daily quests and give it a treat</string>
 </resources>

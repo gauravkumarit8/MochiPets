@@ -93,6 +93,7 @@ object PetStats {
     /** Called when the user taps the pet. Gives +1 XP and +1 happiness, up to 50 taps per day. */
     fun onTap(p: SharedPreferences, id: String, now: Long): Int {
         rollDay(p, now)
+        Quests.bump(p, id, QuestType.TAP, now)
         val used = p.getInt("tap_xp", 0)
         if (used >= TAP_CAP_PER_DAY) return 0
         p.edit().putInt("tap_xp", used + 1).apply()
@@ -103,6 +104,7 @@ object PetStats {
     /** Called every 5 minutes while the pet is on screen. +1 XP, up to 30 per day. */
     fun onTimeTick(p: SharedPreferences, id: String, now: Long): Int {
         rollDay(p, now)
+        Quests.bump(p, id, QuestType.TIME, now)
         val used = p.getInt("time_xp", 0)
         if (used >= TIME_CAP_PER_DAY) return 0
         p.edit().putInt("time_xp", used + 1).apply()
@@ -116,6 +118,7 @@ object PetStats {
     fun giveTreat(p: SharedPreferences, id: String, now: Long): Int {
         if (treatCooldownLeftMs(p, now) > 0L) return -1
         p.edit().putLong("treat_ts", now).apply()
+        Quests.bump(p, id, QuestType.TREAT, now)
         addHappiness(p, id, 15f, now)
         return addXp(p, id, 3)
     }
@@ -138,6 +141,7 @@ object PetStats {
         p.edit().putLong("daily_day", today).putInt("daily_streak", streak).apply()
         val reward = 10 + 2 * (minOf(streak, 7) - 1)
         addHappiness(p, id, 20f, now)
+        Quests.bump(p, id, QuestType.DAILY, now)
         val levelUp = addXp(p, id, reward)
         return Claim(reward, streak, levelUp)
     }

@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var happyBar: ProgressBar
     private lateinit var dailyButton: Button
     private lateinit var treatButton: Button
+    private lateinit var questText: TextView
     private var statsTick = 0
 
     private val previews = mutableListOf<Preview>()
@@ -188,6 +189,12 @@ class MainActivity : Activity() {
         statsCard.addView(dailyButton)
         treatButton = Button(this).apply { setOnClickListener { giveTreat() } }
         statsCard.addView(treatButton)
+        questText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(0, 16, 0, 0)
+        }
+        statsCard.addView(questText)
         root.addView(statsCard)
         root.addView(View(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
 
@@ -365,6 +372,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         BillingManager.onChanged = null
         BillingManager.onMessage = null
+        PetWidget.refresh(this)
         handler.removeCallbacks(previewTick)
         super.onPause()
     }
@@ -556,6 +564,13 @@ class MainActivity : Activity() {
             dailyButton.isEnabled = true
         }
 
+        val quests = Quests.items(prefs, now)
+        questText.text = "Today's quests (${quests.count { it.done }}/${quests.size})\n" +
+            quests.joinToString("\n") {
+                (if (it.done) "✓ " else "○ ") + it.type.title +
+                    (if (it.type.target > 1) "  (${it.progress}/${it.type.target})" else "")
+            }
+
         val left = PetStats.treatCooldownLeftMs(prefs, now)
         if (left > 0L) {
             treatButton.text = "Treat ready in ${(left + 59_999L) / 60_000L} min"
@@ -572,6 +587,7 @@ class MainActivity : Activity() {
         var msg = "+${claim.xp} XP and a happier ${type.displayName}! Streak: ${claim.streak}"
         if (claim.levelUp > 0) msg += "  Level ${claim.levelUp}!"
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        showQuestNotice()
         refreshStats()
         refreshPicker()
     }
@@ -583,9 +599,14 @@ class MainActivity : Activity() {
             var msg = "${type.displayName} loved the treat!"
             if (result > 0) msg += "  Level $result!"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            showQuestNotice()
         }
         refreshStats()
         refreshPicker()
+    }
+
+    private fun showQuestNotice() {
+        Quests.consumeNotice(prefs)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
     }
 
     private fun refreshUi() {
