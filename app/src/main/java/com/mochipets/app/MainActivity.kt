@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     private lateinit var dailyButton: Button
     private lateinit var treatButton: Button
     private lateinit var questText: TextView
+    private lateinit var focusText: TextView
+    private lateinit var focusRow: LinearLayout
+    private lateinit var focusCancel: Button
     private var statsTick = 0
 
     private val previews = mutableListOf<Preview>()
@@ -195,6 +198,27 @@ class MainActivity : Activity() {
             setPadding(0, 16, 0, 0)
         }
         statsCard.addView(questText)
+        focusText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(0, 24, 0, 8)
+        }
+        statsCard.addView(focusText)
+        focusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for (m in FocusStore.OPTIONS) {
+                addView(Button(this@MainActivity).apply {
+                    text = "$m min"
+                    setOnClickListener { startFocus(m) }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        }
+        statsCard.addView(focusRow)
+        focusCancel = Button(this).apply {
+            text = "Cancel focus session"
+            setOnClickListener { cancelFocus() }
+        }
+        statsCard.addView(focusCancel)
         root.addView(statsCard)
         root.addView(View(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
 
@@ -354,6 +378,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val settled = FocusStore.settle(prefs, selectedCharacter().id, System.currentTimeMillis())
+        FocusStore.message(settled, selectedCharacter().displayName)
+            ?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         refreshUi()
         refreshPicker()
         refreshStats()
@@ -571,6 +598,8 @@ class MainActivity : Activity() {
                     (if (it.type.target > 1) "  (${it.progress}/${it.type.target})" else "")
             }
 
+        refreshFocus(now)
+
         val left = PetStats.treatCooldownLeftMs(prefs, now)
         if (left > 0L) {
             treatButton.text = "Treat ready in ${(left + 59_999L) / 60_000L} min"
@@ -603,6 +632,44 @@ class MainActivity : Activity() {
         }
         refreshStats()
         refreshPicker()
+    }
+
+    private fun refreshFocus(now: Long) {
+        val summary = "Focused today: ${FocusStore.minutesToday(prefs, now)} min  -  Total: ${FocusStore.totalMinutes(prefs)} min"
+        val s = FocusStore.current(prefs)
+        if (s == null) {
+            focusText.text = "Focus Mode\nPut your phone down and let your pet nap. " +
+                "One peek is fine. A second unlock wakes the pet and ends the session.\n$summary"
+            focusRow.visibility = View.VISIBLE
+            focusCancel.visibility = View.GONE
+        } else {
+            val mins = (FocusStore.msLeft(prefs, now) + 59_999L) / 60_000L
+            focusText.text = "Focus Mode: $mins min left\n" +
+                "Peeks used: ${s.peeks} of ${FocusStore.GRACE_PEEKS}\n$summary"
+            focusRow.visibility = View.GONE
+            focusCancel.visibility = View.VISIBLE
+        }
+    }
+
+    private fun startFocus(minutes: Int) {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow Display over other apps first, so your pet can nap on screen.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (FocusStore.current(prefs) != null) return
+        val now = System.currentTimeMillis()
+        FocusStore.start(prefs, minutes, now)
+        FocusAlarm.schedule(this, now + minutes * 60_000L)
+        startPet()
+        Toast.makeText(this, "Focus started. Put your phone down.", Toast.LENGTH_LONG).show()
+        refreshStats()
+    }
+
+    private fun cancelFocus() {
+        FocusStore.cancel(prefs)
+        FocusAlarm.cancel(this)
+        applyIfRunning()
+        refreshStats()
     }
 
     private fun showQuestNotice() {

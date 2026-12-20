@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -27,10 +29,16 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Choreographer
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import java.util.Calendar
@@ -49,6 +57,10 @@ class PetOverlayService : Service() {
         const val ACTION_EDIT = "com.mochipets.app.EDIT"
         /** Switch between moving perch pets and locking them in place. */
         const val ACTION_TOGGLE_EDIT = "com.mochipets.app.TOGGLE_EDIT"
+        /** Start (or restart) and ask the user to tap the spot where one perch pet should sit. */
+        const val ACTION_PLACE = "com.mochipets.app.PLACE"
+        const val EXTRA_PERCH_ID = "perch_id"
+        const val EXTRA_PERCH_NEW = "perch_new"
         private const val CHANNEL_ID = "pet_overlay"
         private const val NOTIF_ID = 1
         private const val PERCH_SIZE_DP = 64
@@ -103,7 +115,8 @@ class PetOverlayService : Service() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> stopLoop()
                 Intent.ACTION_SCREEN_ON -> if (petView != null || perchHolders.isNotEmpty()) startLoop()
-                Intent.ACTION_POWER_CONNECTED, Intent.ACTION_USER_PRESENT -> if (reactionsOn()) brain?.cheer()
+                Intent.ACTION_POWER_CONNECTED -> if (reactionsOn()) brain?.cheer()
+                Intent.ACTION_USER_PRESENT -> onUnlocked()
             }
         }
     }
@@ -206,6 +219,14 @@ class PetOverlayService : Service() {
             setEditMode(!editMode)
             return START_STICKY
         }
+        if (action == ACTION_PLACE) {
+            editMode = false
+            rebuildAll()
+            isRunning = true
+            val id = intent?.getStringExtra(EXTRA_PERCH_ID)
+            if (id != null) showPlacement(id, intent.getBooleanExtra(EXTRA_PERCH_NEW, false))
+            return START_STICKY
+        }
         editMode = action == ACTION_EDIT
         rebuildAll()
         isRunning = true
@@ -226,6 +247,11 @@ class PetOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        // Stopping the pet ends any focus session quietly (no reward, no penalty).
+        if (FocusStore.current(statsPrefs) != null) {
+            FocusStore.cancel(statsPrefs)
+            FocusAlarm.cancel(this)
+        }
         stopShakeListening()
         handler.removeCallbacks(editTimeout)
         removeAll()
@@ -310,6 +336,7 @@ class PetOverlayService : Service() {
     }
 
     private fun removeAll() {
+        endPlacement()
         removePet()
         removePerches()
     }
@@ -371,7 +398,29 @@ class PetOverlayService : Service() {
         velocityTracker = null
     }
 
+    // ---------- focus mode ----------
+
+    /** Ends a finished session and puts the pet to sleep or wakes it to match. */
+    private fun syncFocus() {
+        val type = Unlocks.selected(statsPrefs)
+        val r = FocusStore.settle(statsPrefs, type.id, System.currentTimeMillis())
+        FocusStore.message(r, type.displayName)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        if (r is FocusStore.Result.Completed) PetWidget.refresh(this)
+        brain?.setFocusing(FocusStore.current(statsPrefs) != null)
+    }
+
+    /** The phone was unlocked: during a focus session that is a peek. */
+    private fun onUnlocked() {
+        val type = Unlocks.selected(statsPrefs)
+        val r = FocusStore.onPeek(statsPrefs, type.id, System.currentTimeMillis())
+        FocusStore.message(r, type.displayName)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+        if (r is FocusStore.Result.Failed || r is FocusStore.Result.Completed) brain?.setFocusing(false)
+        if (r is FocusStore.Result.Completed) PetWidget.refresh(this)
+        if (FocusStore.current(statsPrefs) == null && reactionsOn()) brain?.cheer()
+    }
+
     private fun startLoop() {
+        syncFocus()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         running = true
         lastFrameNanos = 0L
@@ -517,6 +566,151 @@ class PetOverlayService : Service() {
             h.view.animTime = animTime
             h.view.invalidate()
         }
+    }
+
+    // ---------- one-tap placement of a perch pet ----------
+
+    private var placementView: View? = null
+    private var placementCard: View? = null
+    private var placementId: String? = null
+    private var placementIsNew = false
+    private val placementTimeout = Runnable { cancelPlacement() }
+
+    /**
+     * Covers the screen with an invisible layer. The user taps (or slides to adjust and lifts)
+     * the spot where the pet should sit. No dragging, no notification and no lock step.
+     */
+    private fun showPlacement(id: String, isNew: Boolean) {
+        val holder = perchHolders[id] ?: return
+        val density = resources.displayMetrics.density
+        placementId = id
+        placementIsNew = isNew
+        holder.view.editMode = true // dashed ring so the pet is easy to see
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val pad = (16 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                cornerRadius = 20 * density
+                setColor(Color.WHITE)
+                setStroke((2 * density).toInt(), Color.parseColor("#FF8FB1"))
+            }
+            addView(TextView(this@PetOverlayService).apply {
+                text = "Tap the app icon where ${holder.perch.character.displayName} should sit"
+                textSize = 17f
+                setTextColor(Color.parseColor("#3A2A33"))
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@PetOverlayService).apply {
+                text = "You can slide to adjust. Lift your finger to place it."
+                textSize = 13f
+                setTextColor(Color.parseColor("#7A6A73"))
+                gravity = Gravity.CENTER
+                setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
+            })
+            addView(Button(this@PetOverlayService).apply {
+                text = "Cancel"
+                setOnClickListener { cancelPlacement() }
+            })
+        }
+        val root = FrameLayout(this)
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = (56 * density).toInt() }
+        root.addView(card, lp)
+        root.setOnTouchListener { _, e -> handlePlacementTouch(e) }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(root, params)
+            placementView = root
+            placementCard = card
+            handler.removeCallbacks(placementTimeout)
+            handler.postDelayed(placementTimeout, 90_000L)
+        } catch (e: Exception) {
+            holder.view.editMode = false
+            placementId = null
+        }
+    }
+
+    private fun handlePlacementTouch(e: MotionEvent): Boolean {
+        val id = placementId ?: return true
+        val h = perchHolders[id] ?: return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                placementCard?.visibility = View.INVISIBLE // so the icons underneath are visible
+                movePerchTo(h, e.rawX, e.rawY)
+            }
+            MotionEvent.ACTION_UP -> {
+                movePerchTo(h, e.rawX, e.rawY)
+                val screen = screenSize()
+                val maxX = (screen.first - h.params.width).coerceAtLeast(1)
+                val maxY = (screen.second - h.params.height).coerceAtLeast(1)
+                val xFrac = h.params.x.toFloat() / maxX
+                val yFrac = h.params.y.toFloat() / maxY
+                PerchStore.updatePosition(statsPrefs, id, xFrac, yFrac)
+                h.view.facingRight = xFrac < 0.5f
+                h.view.editMode = false
+                endPlacement()
+                Toast.makeText(
+                    this,
+                    "${h.perch.character.displayName} is on ${h.perch.label}. To move it, pull down the notification and tap Move pets.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            MotionEvent.ACTION_CANCEL -> placementCard?.visibility = View.VISIBLE
+        }
+        return true
+    }
+
+    private fun movePerchTo(h: PerchHolder, rawX: Float, rawY: Float) {
+        val screen = screenSize()
+        val maxX = (screen.first - h.params.width).coerceAtLeast(0)
+        val maxY = (screen.second - h.params.height).coerceAtLeast(0)
+        h.params.x = (rawX - h.params.width / 2f).toInt().coerceIn(0, maxX)
+        h.params.y = (rawY - h.params.height / 2f).toInt().coerceIn(0, maxY)
+        try {
+            wm.updateViewLayout(h.view, h.params)
+        } catch (ex: Exception) {
+            // view already removed
+        }
+    }
+
+    private fun cancelPlacement() {
+        val id = placementId
+        val wasNew = placementIsNew
+        endPlacement()
+        if (id != null && wasNew) {
+            PerchStore.remove(statsPrefs, id)
+            rebuildAll()
+        } else {
+            perchHolders[id]?.let { it.view.editMode = false }
+        }
+    }
+
+    private fun endPlacement() {
+        handler.removeCallbacks(placementTimeout)
+        placementView?.let {
+            try {
+                wm.removeView(it)
+            } catch (e: Exception) {
+                // already gone
+            }
+        }
+        placementView = null
+        placementCard = null
+        placementId = null
     }
 
     private fun setEditMode(on: Boolean) {

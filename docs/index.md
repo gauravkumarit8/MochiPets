@@ -15,6 +15,7 @@ We do not collect, store or sell personal information. The app has no accounts a
 - **Internet:** used only to load ads and the consent form described below.
 - **Accessibility Service (optional, only in the edition that includes the status bar feature):** used only to draw your pet and battery level on top of the status bar. It does not read your screen, other apps, messages, passwords or anything you type, and it does not collect or share any data. See the next section.
 - **Phone reactions (optional, on by default, can be turned off in the app):** the pet reacts when the phone is plugged into a charger, unlocked, playing music, or shaken. The app only learns that these things happened. It uses the phone's motion sensor to detect a shake, and asks Android whether any music is playing. It does not know what is playing, does not record sound, and nothing is stored or sent anywhere.
+- **Focus Mode (optional):** when you start a focus session, the app sets an alarm for the end of the timer and notices when the phone is unlocked during the session, only to count a "peek". Nothing about what you do on the phone is recorded, and nothing is sent anywhere. The "Focus session finished" notification is shown on your device only.
 - **App list (optional feature):** when you use Pet icons, the app lists the launchable apps on your phone so you can pick one. The list stays on your device.
 
 ## Status bar battery pet (optional)

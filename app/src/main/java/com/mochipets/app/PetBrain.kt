@@ -42,6 +42,22 @@ class PetBrain(
     /** True while the phone is playing music: the pet stays awake and bops now and then. */
     var musicPlaying: Boolean = false
 
+    /** True during a focus session: the pet stays asleep and ignores cheers. */
+    var focusing: Boolean = false
+        private set
+
+    fun setFocusing(on: Boolean) {
+        focusing = on
+        if (on) {
+            when (state) {
+                PetState.IDLE, PetState.WALK, PetState.SIT, PetState.REACT -> enter(PetState.SLEEP)
+                else -> Unit
+            }
+        } else if (state == PetState.SLEEP) {
+            enter(PetState.IDLE)
+        }
+    }
+
     /** 0.7 (sad) .. 1.2 (happy). Set by the service from the pet's happiness. */
     var moodSpeed: Float = 1f
 
@@ -103,8 +119,9 @@ class PetBrain(
     private fun pickNext() {
         val sleepWeight = if (musicPlaying) 0f else 8f + 70f * sleepiness
         val bopWeight = if (musicPlaying) 80f else 0f
-        val next = when (state) {
-            PetState.SLEEP, PetState.REACT -> PetState.IDLE
+        val next = when {
+            focusing && surface == 0 -> PetState.SLEEP
+            state == PetState.SLEEP || state == PetState.REACT -> PetState.IDLE
             else -> weighted(
                 PetState.IDLE to 20f,
                 PetState.WALK to 45f,
@@ -216,6 +233,7 @@ class PetBrain(
 
     /** A happy little reaction to something good (charger plugged in, phone unlocked). Wakes a sleeping pet. */
     fun cheer() {
+        if (focusing) return
         when (state) {
             PetState.IDLE, PetState.WALK, PetState.SIT, PetState.SLEEP -> enter(PetState.REACT)
             else -> Unit

@@ -58,6 +58,10 @@
         </receiver>
 
         <receiver
+            android:name=".FocusAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".PetWidgetActions"
             android:exported="false" />
 

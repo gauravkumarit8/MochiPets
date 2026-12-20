@@ -291,6 +291,7 @@ class AppPickerActivity : Activity() {
             )
             return
         }
+        val isNew = PerchStore.get(prefs, item.pkg) == null
         val perch = Perch(item.pkg, item.pkg, item.label, type, 0.5f, 0.5f)
         if (!PerchStore.put(prefs, perch, Entitlements.perchLimit(prefs))) {
             showResult(
@@ -306,23 +307,16 @@ class AppPickerActivity : Activity() {
         }
         ContextCompat.startForegroundService(
             this,
-            Intent(this, PetOverlayService::class.java).setAction(PetOverlayService.ACTION_EDIT)
+            Intent(this, PetOverlayService::class.java)
+                .setAction(PetOverlayService.ACTION_PLACE)
+                .putExtra(PetOverlayService.EXTRA_PERCH_ID, item.pkg)
+                .putExtra(PetOverlayService.EXTRA_PERCH_NEW, isNew)
         )
         adapter.notifyDataSetChanged()
-        showResult(
-            "Live ${type.displayName} placed on ${item.label}",
-            "1. Tap Go to home screen.\n" +
-                "2. Find the small pet with the dashed pink ring (it starts in the middle of the screen) " +
-                "and drag it onto the ${item.label} icon.\n" +
-                "3. Pull down the notification shade and tap Lock pets.\n\n" +
-                "If you do not see the notification, the pet locks itself after 1 minute.",
-            null,
-            "Go to home screen"
-        ) {
-            startActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
+        // Straight to the home screen: the pet service shows a "tap the icon" message there.
+        startActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     /** A clear result message: dialogs are much harder to miss than toasts. */

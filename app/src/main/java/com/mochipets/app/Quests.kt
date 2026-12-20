@@ -9,7 +9,8 @@ enum class QuestType(val title: String, val target: Int) {
     TREAT("Give your pet a treat", 1),
     TIME("Keep your pet on screen for 15 minutes", 3),
     SHAKE("Shake the phone", 1),
-    DAILY("Claim the daily reward", 1)
+    DAILY("Claim the daily reward", 1),
+    FOCUS("Finish a focus session", 1)
 }
 
 /**
