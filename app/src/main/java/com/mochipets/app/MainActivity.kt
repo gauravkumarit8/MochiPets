@@ -25,6 +25,8 @@ import android.widget.CheckBox
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -317,6 +319,26 @@ class MainActivity : Activity() {
                 applyIfRunning()
             }
         })
+
+        root.addView(CheckBox(this).apply {
+            text = "Pet hanging under the status bar"
+            setTextColor(ink)
+            isChecked = prefs.getBoolean(Prefs.KEY_FRIEND_ON, false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(Prefs.KEY_FRIEND_ON, checked).apply()
+                applyIfRunning()
+            }
+        })
+        addChoice(
+            root, "Status bar pet style",
+            listOf("Hanging on a thread", "On a swing with a battery sign"),
+            Prefs.KEY_FRIEND_STYLE, 0
+        )
+        addChoice(
+            root, "Status bar pet position (shown while your pet is running)",
+            listOf("Left", "Center", "Right"),
+            Prefs.KEY_FRIEND_POS, 1
+        )
 
         root.addView(CheckBox(this).apply {
             text = "Battery saver (15 fps)"
@@ -632,6 +654,33 @@ class MainActivity : Activity() {
         }
         refreshStats()
         refreshPicker()
+    }
+
+    private fun addChoice(parent: LinearLayout, title: String, options: List<String>, key: String, default: Int) {
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, 12, 0, 0)
+        })
+        val group = RadioGroup(this)
+        options.forEach { label ->
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                setTextColor(ink)
+            })
+        }
+        val current = prefs.getInt(key, default).coerceIn(0, options.size - 1)
+        (group.getChildAt(current) as RadioButton).isChecked = true
+        group.setOnCheckedChangeListener { g, checkedId ->
+            val index = g.indexOfChild(g.findViewById(checkedId))
+            if (index >= 0) {
+                prefs.edit().putInt(key, index).apply()
+                applyIfRunning()
+            }
+        }
+        parent.addView(group)
     }
 
     private fun refreshFocus(now: Long) {

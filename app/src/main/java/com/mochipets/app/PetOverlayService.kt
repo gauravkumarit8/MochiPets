@@ -186,6 +186,7 @@ class PetOverlayService : Service() {
                 val v = petView
                 if (b != null && v != null) stepRoamingPet(frameTimeNanos, dt, b, v)
                 updatePerches()
+                friendView?.tick(dt)
             }
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -332,13 +333,68 @@ class PetOverlayService : Service() {
         lastNightCheck = -100f
         if (roam) addPet()
         addPerches(perches)
+        addStatusFriend()
         startLoop()
     }
 
     private fun removeAll() {
         endPlacement()
+        removeStatusFriend()
         removePet()
         removePerches()
+    }
+
+    // ---------- status bar friend ----------
+
+    private var friendView: StatusFriendView? = null
+
+    /** A pet hanging just under the status bar. Portrait only, and only if the user turned it on. */
+    private fun addStatusFriend() {
+        if (!statsPrefs.getBoolean(Prefs.KEY_FRIEND_ON, false)) return
+        if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
+        val density = resources.displayMetrics.density
+        val v = StatusFriendView(this)
+        v.configure(
+            Unlocks.selected(statsPrefs),
+            statsPrefs.getInt(Prefs.KEY_FRIEND_STYLE, StatusFriendView.STYLE_HANG)
+        )
+        val sbId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBar = if (sbId > 0) resources.getDimensionPixelSize(sbId) else (24 * density).toInt()
+        val pos = statsPrefs.getInt(Prefs.KEY_FRIEND_POS, 1)
+        val p = WindowManager.LayoutParams(
+            v.widthPx,
+            v.heightPx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        p.gravity = Gravity.TOP or when (pos) {
+            0 -> Gravity.START
+            2 -> Gravity.END
+            else -> Gravity.CENTER_HORIZONTAL
+        }
+        p.x = if (pos == 1) 0 else (16 * density).toInt()
+        p.y = statusBar
+        try {
+            wm.addView(v, p)
+            friendView = v
+        } catch (e: Exception) {
+            friendView = null
+        }
+    }
+
+    private fun removeStatusFriend() {
+        friendView?.let {
+            try {
+                wm.removeView(it)
+            } catch (e: Exception) {
+                // already gone
+            }
+        }
+        friendView = null
     }
 
     private fun addPet() {
