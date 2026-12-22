@@ -9,10 +9,11 @@ import android.graphics.drawable.Drawable
 object PetIcon {
 
     /** The pet alone on a transparent square, for the home screen widget. */
-    fun portrait(context: Context, type: CharacterType, size: Int = 220): Bitmap {
+    fun portrait(context: Context, type: CharacterType, size: Int = 220, costume: Costume = Costume.NONE): Bitmap {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val pet = PetView(context)
         pet.character = type
+        pet.costume = costume
         pet.state = PetState.IDLE
         pet.facingRight = true
         pet.animTime = 0.5f

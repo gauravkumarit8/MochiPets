@@ -48,7 +48,7 @@ class PetWidget : AppWidgetProvider() {
             val left = PetStats.treatCooldownLeftMs(prefs, now)
 
             val v = RemoteViews(context.packageName, R.layout.widget_pet)
-            v.setImageViewBitmap(R.id.widget_image, PetIcon.portrait(context, type))
+            v.setImageViewBitmap(R.id.widget_image, PetIcon.portrait(context, type, 220, Costume.selected(prefs)))
             v.setTextViewText(R.id.widget_title, "${type.displayName}  -  Level ${s.level}")
             v.setTextViewText(
                 R.id.widget_sub,

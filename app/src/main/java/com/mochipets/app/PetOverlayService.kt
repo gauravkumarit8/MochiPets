@@ -59,6 +59,8 @@ class PetOverlayService : Service() {
         const val ACTION_TOGGLE_EDIT = "com.mochipets.app.TOGGLE_EDIT"
         /** Start (or restart) and ask the user to tap the spot where one perch pet should sit. */
         const val ACTION_PLACE = "com.mochipets.app.PLACE"
+        /** Start (or restart) and let the user touch below a status bar icon to add a buddy spot. */
+        const val ACTION_ADD_SPOT = "com.mochipets.app.ADD_SPOT"
         const val EXTRA_PERCH_ID = "perch_id"
         const val EXTRA_PERCH_NEW = "perch_new"
         private const val CHANNEL_ID = "pet_overlay"
@@ -220,6 +222,14 @@ class PetOverlayService : Service() {
             setEditMode(!editMode)
             return START_STICKY
         }
+        if (action == ACTION_ADD_SPOT) {
+            statsPrefs.edit().putBoolean(Prefs.KEY_FRIEND_ON, true).apply()
+            editMode = false
+            rebuildAll()
+            isRunning = true
+            showSpotPicker()
+            return START_STICKY
+        }
         if (action == ACTION_PLACE) {
             editMode = false
             rebuildAll()
@@ -338,6 +348,7 @@ class PetOverlayService : Service() {
     }
 
     private fun removeAll() {
+        endSpotPicker()
         endPlacement()
         removeStatusFriend()
         removePet()
@@ -346,21 +357,24 @@ class PetOverlayService : Service() {
 
     // ---------- status bar friend ----------
 
-    private var friendView: StatusFriendView? = null
+    private var friendView: StatusBuddyView? = null
 
-    /** A pet hanging just under the status bar. Portrait only, and only if the user turned it on. */
+    /** The buddy that visits spots along the status bar. Portrait only, and only if the user turned it on. */
     private fun addStatusFriend() {
         if (!statsPrefs.getBoolean(Prefs.KEY_FRIEND_ON, false)) return
         if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
         val density = resources.displayMetrics.density
-        val v = StatusFriendView(this)
-        v.configure(
-            Unlocks.selected(statsPrefs),
-            statsPrefs.getInt(Prefs.KEY_FRIEND_STYLE, StatusFriendView.STYLE_HANG)
-        )
         val sbId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusBar = if (sbId > 0) resources.getDimensionPixelSize(sbId) else (24 * density).toInt()
-        val pos = statsPrefs.getInt(Prefs.KEY_FRIEND_POS, 1)
+        val v = StatusBuddyView(this)
+        v.configure(
+            Unlocks.selected(statsPrefs),
+            Costume.selected(statsPrefs),
+            BuddySpots.effective(statsPrefs.getString(Prefs.KEY_FRIEND_SPOTS, null)),
+            statsPrefs.getInt(Prefs.KEY_FRIEND_STYLE, BuddyAnimator.MODE_AUTO),
+            statusBar,
+            statsPrefs.getInt(Prefs.KEY_FRIEND_DY, 0)
+        )
         val p = WindowManager.LayoutParams(
             v.widthPx,
             v.heightPx,
@@ -371,19 +385,72 @@ class PetOverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        p.gravity = Gravity.TOP or when (pos) {
-            0 -> Gravity.START
-            2 -> Gravity.END
-            else -> Gravity.CENTER_HORIZONTAL
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = 0
+        p.y = 0
+        if (Build.VERSION.SDK_INT >= 28) {
+            p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        p.x = if (pos == 1) 0 else (16 * density).toInt()
-        p.y = statusBar
         try {
             wm.addView(v, p)
             friendView = v
         } catch (e: Exception) {
             friendView = null
         }
+    }
+
+    // ---------- choosing where the buddy visits ----------
+
+    private var spotPicker: SpotPicker? = null
+
+    private fun showSpotPicker() {
+        endSpotPicker()
+        val picker = SpotPicker(
+            this,
+            onPick = { x ->
+                val saved = BuddySpots.add(statsPrefs.getString(Prefs.KEY_FRIEND_SPOTS, null), x)
+                endSpotPicker()
+                if (saved == null) {
+                    Toast.makeText(this, "That is too close to another spot, or you already have ${BuddySpots.MAX}.", Toast.LENGTH_LONG).show()
+                } else {
+                    statsPrefs.edit().putString(Prefs.KEY_FRIEND_SPOTS, saved).apply()
+                    Toast.makeText(this, "Spot added (${BuddySpots.parse(saved).size} of ${BuddySpots.MAX}). Your pet will visit it.", Toast.LENGTH_LONG).show()
+                    rebuildAll()
+                }
+            },
+            onCancel = { endSpotPicker() }
+        )
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(picker, params)
+            spotPicker = picker
+            handler.removeCallbacks(spotTimeout)
+            handler.postDelayed(spotTimeout, 90_000L)
+        } catch (e: Exception) {
+            spotPicker = null
+        }
+    }
+
+    private val spotTimeout = Runnable { endSpotPicker() }
+
+    private fun endSpotPicker() {
+        handler.removeCallbacks(spotTimeout)
+        spotPicker?.let {
+            try {
+                wm.removeView(it)
+            } catch (e: Exception) {
+                // already gone
+            }
+        }
+        spotPicker = null
     }
 
     private fun removeStatusFriend() {
@@ -415,6 +482,7 @@ class PetOverlayService : Service() {
         brain = b
 
         val v = PetView(this)
+        v.costume = Costume.selected(statsPrefs)
         v.character = character
         petView = v
 
@@ -549,6 +617,7 @@ class PetOverlayService : Service() {
         val screen = screenSize()
         for (perch in perches) {
             val v = PetView(this)
+            v.costume = Costume.selected(statsPrefs)
             v.character = if (Unlocks.isUnlocked(statsPrefs, perch.character)) perch.character else CharacterType.MOCHI
             v.showShadow = false
             v.editMode = editMode

@@ -52,6 +52,10 @@ class PetView(context: Context) : View(context) {
     private val cShadow = Color.argb(45, 0, 0, 0)
     private var lw = 3f
 
+    /** Outfit drawn on the pet (set by the service). */
+    var costume: Costume = Costume.NONE
+    private val costumeSketch by lazy { AndroidSketch(Canvas()) }
+
     override fun onDraw(canvas: Canvas) {
         when (character) {
             CharacterType.MOCHI -> drawMochi(canvas)
@@ -68,6 +72,13 @@ class PetView(context: Context) : View(context) {
         ringPaint.strokeWidth = w * 0.04f
         ringPaint.pathEffect = DashPathEffect(floatArrayOf(w * 0.08f, w * 0.06f), 0f)
         canvas.drawCircle(w / 2f, height / 2f, w * 0.47f, ringPaint)
+    }
+
+    private fun drawCostume(canvas: Canvas, w: Float, h: Float, back: Boolean) {
+        if (costume == Costume.NONE) return
+        costumeSketch.c = canvas
+        if (back) CostumeArt.back(costumeSketch, character, state, w, h, animTime, costume)
+        else CostumeArt.front(costumeSketch, character, state, w, h, animTime, costume)
     }
 
     private fun drawWithRenderer(canvas: Canvas, r: PetRenderer) {
@@ -87,7 +98,9 @@ class PetView(context: Context) : View(context) {
         }
         if (!facingRight) canvas.scale(-1f, 1f, w / 2f, h / 2f)
         canvas.scale(1f + 0.14f * squash, 1f - 0.2f * squash, w / 2f, h * 0.9f)
+        drawCostume(canvas, w, h, back = true)
         r.draw(canvas, w, h, state, animTime)
+        drawCostume(canvas, w, h, back = false)
         canvas.restore()
         r.drawEffects(canvas, w, h, state, animTime, facingRight)
     }
@@ -124,6 +137,7 @@ class PetView(context: Context) : View(context) {
         if (!facingRight) canvas.scale(-1f, 1f, w / 2f, h / 2f)
         canvas.translate(0f, -bob)
         canvas.scale(1f + 0.14f * squash, breathe * (1f - 0.2f * squash), w / 2f, h * 0.9f)
+        drawCostume(canvas, w, h, back = true)
 
         // tail
         val sway = sin(t * (if (happy) 9f else 3f)) * h * 0.05f
@@ -206,6 +220,7 @@ class PetView(context: Context) : View(context) {
         line.strokeWidth = lw * 0.6f
         canvas.drawPath(path, line)
 
+        drawCostume(canvas, w, h, back = false)
         canvas.restore()
 
         // effects (drawn unmirrored, positions mapped by facing)

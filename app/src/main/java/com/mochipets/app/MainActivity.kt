@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var dailyButton: Button
     private lateinit var treatButton: Button
     private lateinit var questText: TextView
+    private lateinit var spotsText: TextView
     private lateinit var focusText: TextView
     private lateinit var focusRow: LinearLayout
     private lateinit var focusCancel: Button
@@ -321,7 +322,7 @@ class MainActivity : Activity() {
         })
 
         root.addView(CheckBox(this).apply {
-            text = "Pet hanging under the status bar"
+            text = "Pet on the status bar (visits your clock, signal and battery)"
             setTextColor(ink)
             isChecked = prefs.getBoolean(Prefs.KEY_FRIEND_ON, false)
             setOnCheckedChangeListener { _, checked ->
@@ -330,15 +331,44 @@ class MainActivity : Activity() {
             }
         })
         addChoice(
-            root, "Status bar pet style",
-            listOf("Hanging on a thread", "On a swing with a battery sign"),
+            root, "Status bar pet behaviour",
+            listOf("Everything: peek, sit and hang", "Peeking only", "Sitting only", "Hanging only"),
             Prefs.KEY_FRIEND_STYLE, 0
         )
-        addChoice(
-            root, "Status bar pet position (shown while your pet is running)",
-            listOf("Left", "Center", "Right"),
-            Prefs.KEY_FRIEND_POS, 1
+        spotsText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, dp(10), 0, 0)
+        }
+        root.addView(spotsText)
+        root.addView(Button(this).apply {
+            text = "Add a spot under a status bar icon"
+            setOnClickListener { addSpot() }
+        })
+        root.addView(Button(this).apply {
+            text = "Reset spots"
+            setOnClickListener {
+                prefs.edit().remove(Prefs.KEY_FRIEND_SPOTS).apply()
+                refreshSpotsText()
+                applyIfRunning()
+            }
+        })
+        val dyNow = prefs.getInt(Prefs.KEY_FRIEND_DY, 0)
+        val dyLabel = TextView(this).apply {
+            setTextColor(ink)
+            setPadding(0, dp(8), 0, 0)
+            text = "Status bar pet height adjust: ${if (dyNow > 0) "+" else ""}$dyNow dp"
+        }
+        root.addView(dyLabel)
+        root.addView(
+            slider(24, (dyNow + 12).coerceIn(0, 24),
+                onProgress = { dyLabel.text = "Status bar pet height adjust: ${if (it - 12 > 0) "+" else ""}${it - 12} dp" },
+                onStop = {
+                    prefs.edit().putInt(Prefs.KEY_FRIEND_DY, it - 12).apply()
+                    applyIfRunning()
+                })
         )
+        addCostumeChoice(root)
 
         root.addView(CheckBox(this).apply {
             text = "Battery saver (15 fps)"
@@ -400,6 +430,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshSpotsText()
         val settled = FocusStore.settle(prefs, selectedCharacter().id, System.currentTimeMillis())
         FocusStore.message(settled, selectedCharacter().displayName)
             ?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
@@ -654,6 +685,61 @@ class MainActivity : Activity() {
         }
         refreshStats()
         refreshPicker()
+    }
+
+    private fun refreshSpotsText() {
+        val n = BuddySpots.parse(prefs.getString(Prefs.KEY_FRIEND_SPOTS, null)).size
+        spotsText.text = if (n == 0) "Spots: 1 (default, right side). Add more to send your pet to other icons."
+        else "Spots: $n of ${BuddySpots.MAX}. Your pet visits each one in turn."
+    }
+
+    private fun addSpot() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow Display over other apps first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        startForegroundService(Intent(this, PetOverlayService::class.java).setAction(PetOverlayService.ACTION_ADD_SPOT))
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun addCostumeChoice(parent: LinearLayout) {
+        parent.addView(TextView(this).apply {
+            text = "Pet costume"
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(0, dp(12), 0, 0)
+        })
+        val group = RadioGroup(this)
+        val plus = Entitlements.hasPlus(prefs)
+        val all = Costume.values()
+        all.forEach { c ->
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = c.label + if (c.needsPlus && !plus) "  (Mochi Plus)" else ""
+                setTextColor(ink)
+            })
+        }
+        var current = all.indexOf(Costume.fromName(prefs.getString(Prefs.KEY_COSTUME, null)))
+        (group.getChildAt(current) as RadioButton).isChecked = true
+        var reverting = false
+        group.setOnCheckedChangeListener { g, checkedId ->
+            if (reverting) return@setOnCheckedChangeListener
+            val index = g.indexOfChild(g.findViewById(checkedId))
+            if (index < 0) return@setOnCheckedChangeListener
+            val c = all[index]
+            if (c.needsPlus && !Entitlements.hasPlus(prefs)) {
+                Toast.makeText(this, "${c.label} is part of Mochi Plus.", Toast.LENGTH_LONG).show()
+                reverting = true
+                (g.getChildAt(current) as RadioButton).isChecked = true
+                reverting = false
+                startActivity(Intent(this, ShopActivity::class.java))
+            } else {
+                current = index
+                prefs.edit().putString(Prefs.KEY_COSTUME, c.name).apply()
+                applyIfRunning()
+            }
+        }
+        parent.addView(group)
     }
 
     private fun addChoice(parent: LinearLayout, title: String, options: List<String>, key: String, default: Int) {
