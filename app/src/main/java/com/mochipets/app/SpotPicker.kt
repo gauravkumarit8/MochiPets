@@ -21,7 +21,9 @@ import android.widget.TextView
 class SpotPicker(
     context: Context,
     private val onPick: (Float) -> Unit,
-    private val onCancel: () -> Unit
+    private val onCancel: () -> Unit,
+    title: String = "Touch the screen straight below the status bar icon your pet should visit",
+    hint: String = "A dotted line follows your finger. Line it up with the icon, then lift."
 ) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
@@ -47,13 +49,13 @@ class SpotPicker(
                 setStroke((2 * density).toInt(), Color.parseColor("#FF8FB1"))
             }
             addView(TextView(context).apply {
-                text = "Touch the screen straight below the status bar icon your pet should visit"
+                text = title
                 textSize = 16f
                 setTextColor(Color.parseColor("#3A2A33"))
                 gravity = Gravity.CENTER
             })
             addView(TextView(context).apply {
-                text = "A dotted line follows your finger. Line it up with the icon, then lift."
+                text = hint
                 textSize = 13f
                 setTextColor(Color.parseColor("#7A6A73"))
                 gravity = Gravity.CENTER

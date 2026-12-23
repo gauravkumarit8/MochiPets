@@ -13,6 +13,12 @@ object StatusBarPrefs {
     const val KEY_END = "sb_end_dp"
     const val KEY_TOP = "sb_top_dp"
     const val KEY_HIDE_FULLSCREEN = "sb_hide_fs"
+    const val KEY_WIFI_ON = "sb_wifi_on"
+    const val KEY_WIFI_END = "sb_wifi_end_dp"
+    const val KEY_SIGNAL_ON = "sb_signal_on"
+    const val KEY_SIGNAL_END = "sb_signal_end_dp"
+    const val KEY_FILL = "sb_fill_level"
+    const val KEY_ICON_REV = "sb_icon_rev"
 
     const val STYLE_PET_PERCENT = 0
     const val STYLE_PET_ONLY = 1
@@ -36,6 +42,10 @@ object StatusBarPrefs {
     const val MIN_TOP = 0
     const val MAX_TOP = 24
 
+    const val DEFAULT_WIFI_END = 56
+    const val DEFAULT_SIGNAL_END = 92
+    const val MAX_SLOT_END = 360
+
     const val LOW_BATTERY = 15
 
     class Config(
@@ -46,7 +56,13 @@ object StatusBarPrefs {
         val heightDp: Int,
         val endDp: Int,
         val topDp: Int,
-        val hideInFullscreen: Boolean
+        val hideInFullscreen: Boolean,
+        val wifiOn: Boolean,
+        val wifiEndDp: Int,
+        val signalOn: Boolean,
+        val signalEndDp: Int,
+        val fillLevel: Boolean,
+        val iconRev: Int
     )
 
     fun load(p: SharedPreferences): Config = Config(
@@ -57,8 +73,27 @@ object StatusBarPrefs {
         heightDp = p.getInt(KEY_HEIGHT, DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, MAX_HEIGHT),
         endDp = p.getInt(KEY_END, DEFAULT_END).coerceIn(MIN_END, MAX_END),
         topDp = p.getInt(KEY_TOP, DEFAULT_TOP).coerceIn(MIN_TOP, MAX_TOP),
-        hideInFullscreen = p.getBoolean(KEY_HIDE_FULLSCREEN, false)
+        hideInFullscreen = p.getBoolean(KEY_HIDE_FULLSCREEN, false),
+        wifiOn = p.getBoolean(KEY_WIFI_ON, false),
+        wifiEndDp = p.getInt(KEY_WIFI_END, DEFAULT_WIFI_END).coerceIn(0, MAX_SLOT_END),
+        signalOn = p.getBoolean(KEY_SIGNAL_ON, false),
+        signalEndDp = p.getInt(KEY_SIGNAL_END, DEFAULT_SIGNAL_END).coerceIn(0, MAX_SLOT_END),
+        fillLevel = p.getBoolean(KEY_FILL, true),
+        iconRev = p.getInt(KEY_ICON_REV, 0)
     )
+
+    /** True if any status bar icon is being replaced. */
+    fun anyIconOn(p: SharedPreferences): Boolean =
+        p.getBoolean(KEY_ENABLED, true) || p.getBoolean(KEY_WIFI_ON, false) || p.getBoolean(KEY_SIGNAL_ON, false)
+
+    /** Window size in dp for each icon. Wifi and signal are a little wider than tall. */
+    fun wifiWidthDp(heightDp: Int): Int = (heightDp * 1.35f).toInt()
+
+    fun signalWidthDp(heightDp: Int): Int = (heightDp * 1.15f).toInt()
+
+    /** Distance from the right edge so an icon of [widthDp] is centred on a touch at [xFraction] of the screen width. */
+    fun endDpForTouch(xFraction: Float, screenWidthDp: Float, widthDp: Int): Int =
+        (((1f - xFraction) * screenWidthDp) - widthDp / 2f).toInt().coerceIn(0, MAX_SLOT_END)
 
     fun hasConsent(p: SharedPreferences): Boolean = p.getBoolean(KEY_CONSENT, false)
 

@@ -9,10 +9,10 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** The badge drawn on top of the status bar: a small pet face and the battery percentage. */
+/** The battery drawn on top of the status bar: the pet's face (or the user's own picture) and the percentage. */
 class StatusBadgeView(context: Context) : LinearLayout(context) {
 
-    private val face = FaceView(context)
+    private val face = StatusIconView(context)
     private val label = TextView(context)
 
     init {
@@ -25,7 +25,7 @@ class StatusBadgeView(context: Context) : LinearLayout(context) {
         addView(label)
     }
 
-    fun apply(cfg: StatusBarPrefs.Config, character: CharacterType, level: Int, charging: Boolean) {
+    fun apply(cfg: StatusBarPrefs.Config, character: CharacterType, level: Int, charging: Boolean, custom: android.graphics.Bitmap?) {
         val d = resources.displayMetrics.density
         val heightPx = (cfg.heightDp * d).toInt()
         val pad = (2 * d).toInt()
@@ -51,8 +51,12 @@ class StatusBadgeView(context: Context) : LinearLayout(context) {
         label.setTextColor(StatusBarPrefs.textColor(cfg.bg, level))
         label.text = level.toString() + "%"
 
+        face.kind = IconArt.Kind.BATTERY
         face.character = character
-        face.expression = StatusBarPrefs.petStateFor(level, charging)
+        face.level = level
+        face.charging = charging
+        face.custom = custom
+        face.fillLevel = cfg.fillLevel
         face.invalidate()
     }
 

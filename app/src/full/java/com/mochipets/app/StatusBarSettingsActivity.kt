@@ -24,6 +24,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * Settings for the optional status bar battery pet.
@@ -35,6 +36,10 @@ class StatusBarSettingsActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var turnOnButton: Button
     private lateinit var preview: StatusBadgeView
+    private lateinit var wifiPreview: StatusIconView
+    private lateinit var signalPreview: StatusIconView
+    private val thumbs = HashMap<IconSlot, android.widget.ImageView>()
+    private val removeButtons = HashMap<IconSlot, Button>()
     private val ink = Color.parseColor("#3A2A33")
     private var level = 100
     private var charging = false
@@ -52,13 +57,13 @@ class StatusBarSettingsActivity : Activity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "Status bar battery pet"
+            text = "Status bar icons"
             textSize = 26f
             setTextColor(ink)
         })
         root.addView(TextView(this).apply {
-            text = "Shows your pet and battery level on top of your phone's status bar. " +
-                "Android only lets an accessibility service draw there, so this optional feature needs one."
+            text = "Replaces your phone's battery, wifi and signal icons with pet icons, or with pictures you choose. " +
+                "Android only lets an accessibility service draw on top of the status bar, so this optional feature needs one."
             textSize = 14f
             setTextColor(Color.parseColor("#7A6A73"))
             setPadding(0, dp(6), 0, dp(12))
@@ -77,14 +82,17 @@ class StatusBarSettingsActivity : Activity() {
 
         // live preview on a dark strip, like the real status bar
         preview = StatusBadgeView(this)
-        val strip = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#222222")) }
-        strip.addView(
-            preview,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                setMargins(dp(12), dp(10), dp(12), dp(10))
-            }
-        )
+        wifiPreview = StatusIconView(this).apply { kind = IconArt.Kind.WIFI }
+        signalPreview = StatusIconView(this).apply { kind = IconArt.Kind.SIGNAL }
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#222222"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        strip.addView(signalPreview, LinearLayout.LayoutParams(dp(30), dp(24)).apply { rightMargin = dp(6) })
+        strip.addView(wifiPreview, LinearLayout.LayoutParams(dp(32), dp(24)).apply { rightMargin = dp(8) })
+        strip.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(TextView(this).apply {
             text = "Preview"
             setTextColor(ink)
@@ -93,7 +101,7 @@ class StatusBarSettingsActivity : Activity() {
         root.addView(strip)
 
         root.addView(CheckBox(this).apply {
-            text = "Show the badge"
+            text = "Replace the battery icon"
             setTextColor(ink)
             isChecked = prefs.getBoolean(StatusBarPrefs.KEY_ENABLED, true)
             setOnCheckedChangeListener { _, checked ->
@@ -118,10 +126,16 @@ class StatusBarSettingsActivity : Activity() {
         )
 
         addTitle(root, "Move and resize until it covers your battery icon")
+        root.addView(Button(this).apply {
+            text = "Tap to place the battery icon"
+            setOnClickListener { place("battery") }
+        })
         addSlider(root, "Width", StatusBarPrefs.KEY_WIDTH, StatusBarPrefs.MIN_WIDTH, StatusBarPrefs.MAX_WIDTH, StatusBarPrefs.DEFAULT_WIDTH)
         addSlider(root, "Height", StatusBarPrefs.KEY_HEIGHT, StatusBarPrefs.MIN_HEIGHT, StatusBarPrefs.MAX_HEIGHT, StatusBarPrefs.DEFAULT_HEIGHT)
         addSlider(root, "Distance from the right edge", StatusBarPrefs.KEY_END, StatusBarPrefs.MIN_END, StatusBarPrefs.MAX_END, StatusBarPrefs.DEFAULT_END)
         addSlider(root, "Distance from the top", StatusBarPrefs.KEY_TOP, StatusBarPrefs.MIN_TOP, StatusBarPrefs.MAX_TOP, StatusBarPrefs.DEFAULT_TOP)
+
+        addIconSections(root)
 
         root.addView(CheckBox(this).apply {
             text = "Hide in full-screen apps (experimental)"
@@ -235,13 +249,148 @@ class StatusBarSettingsActivity : Activity() {
     }
 
     private fun refreshPreview() {
-        preview.apply(StatusBarPrefs.load(prefs), Unlocks.selected(prefs), level, charging)
         val cfg = StatusBarPrefs.load(prefs)
+        val character = Unlocks.selected(prefs)
+        val slot = IconFiles.batterySlot(level, charging) { IconStore.has(this, it) }
+        preview.apply(cfg, character, level, charging, IconStore.load(this, slot, cfg.iconRev))
+        for ((v, s) in listOf(wifiPreview to IconSlot.WIFI, signalPreview to IconSlot.SIGNAL)) {
+            v.character = character
+            v.custom = IconStore.load(this, s, cfg.iconRev)
+            v.invalidate()
+        }
         val d = resources.displayMetrics.density
         preview.layoutParams = preview.layoutParams.also {
             it.width = (cfg.widthDp * d).toInt()
             it.height = (cfg.heightDp * d).toInt()
         }
+    }
+
+    private fun addIconSections(root: LinearLayout) {
+        addTitle(root, "Wifi and signal icons")
+        root.addView(TextView(this).apply {
+            text = "These two are decorative: Android does not give apps the signal strength without extra permissions, " +
+                "so they always look full."
+            textSize = 13f
+            setTextColor(Color.parseColor("#7A6A73"))
+        })
+        for ((name, on, end) in listOf(
+            Triple("wifi", StatusBarPrefs.KEY_WIFI_ON, StatusBarPrefs.KEY_WIFI_END),
+            Triple("signal", StatusBarPrefs.KEY_SIGNAL_ON, StatusBarPrefs.KEY_SIGNAL_END)
+        )) {
+            root.addView(CheckBox(this).apply {
+                text = "Replace the $name icon"
+                setTextColor(ink)
+                isChecked = prefs.getBoolean(on, false)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(on, checked).apply()
+                }
+            })
+            root.addView(Button(this).apply {
+                text = "Tap to place the $name icon"
+                setOnClickListener { place(name) }
+            })
+            addSlider(
+                root, "Distance from the right edge ($name)", end, 0, StatusBarPrefs.MAX_SLOT_END,
+                if (name == "wifi") StatusBarPrefs.DEFAULT_WIFI_END else StatusBarPrefs.DEFAULT_SIGNAL_END
+            )
+        }
+
+        addTitle(root, "Your own icon pictures")
+        root.addView(TextView(this).apply {
+            text = "Choose PNG, JPG or WebP pictures, ideally with a transparent background. They are copied into the app " +
+                "and stay on your phone. If you do not choose one, the built-in pet icon is used."
+            textSize = 13f
+            setTextColor(Color.parseColor("#7A6A73"))
+        })
+        for (slot in IconSlot.values()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            val thumb = android.widget.ImageView(this).apply {
+                setBackgroundColor(Color.parseColor("#222222"))
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            thumbs[slot] = thumb
+            row.addView(thumb, LinearLayout.LayoutParams(dp(44), dp(44)))
+            row.addView(TextView(this).apply {
+                text = slot.title
+                setTextColor(ink)
+                textSize = 14f
+                setPadding(dp(10), 0, dp(6), 0)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Button(this).apply {
+                text = "Choose"
+                setOnClickListener {
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/*")
+                    startActivityForResult(i, REQ_PICK + slot.ordinal)
+                }
+            })
+            val remove = Button(this).apply {
+                text = "Remove"
+                setOnClickListener {
+                    IconStore.clear(this@StatusBarSettingsActivity, slot)
+                    bumpIconRev()
+                    refreshThumbs()
+                    refreshPreview()
+                }
+            }
+            removeButtons[slot] = remove
+            row.addView(remove)
+            root.addView(row)
+        }
+        root.addView(CheckBox(this).apply {
+            text = "Fill my battery picture with the charge level"
+            setTextColor(ink)
+            isChecked = prefs.getBoolean(StatusBarPrefs.KEY_FILL, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(StatusBarPrefs.KEY_FILL, checked).apply()
+                refreshPreview()
+            }
+        })
+        refreshThumbs()
+    }
+
+    private fun refreshThumbs() {
+        val rev = prefs.getInt(StatusBarPrefs.KEY_ICON_REV, 0)
+        for (slot in IconSlot.values()) {
+            val bmp = IconStore.load(this, slot, rev)
+            thumbs[slot]?.setImageBitmap(bmp)
+            removeButtons[slot]?.visibility = if (bmp != null) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun bumpIconRev() {
+        prefs.edit().putInt(StatusBarPrefs.KEY_ICON_REV, prefs.getInt(StatusBarPrefs.KEY_ICON_REV, 0) + 1).apply()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val index = requestCode - REQ_PICK
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null || index !in IconSlot.values().indices) return
+        val error = IconStore.import(this, uri, IconSlot.values()[index])
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+        } else {
+            bumpIconRev()
+            refreshThumbs()
+            refreshPreview()
+        }
+    }
+
+    private fun place(name: String) {
+        val svc = StatusBarAccessibilityService.instance
+        if (svc == null) {
+            Toast.makeText(this, "Turn the status bar service on first (button at the top).", Toast.LENGTH_LONG).show()
+            return
+        }
+        svc.pickPosition(name)
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun addTitle(root: LinearLayout, text: String) {
@@ -303,4 +452,8 @@ class StatusBarSettingsActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQ_PICK = 100
+    }
 }

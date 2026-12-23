@@ -13,16 +13,18 @@ We do not collect, store or sell personal information. The app has no accounts a
 - **Display over other apps:** used only to draw your pet on your screen. The app does not read, record or capture what is on your screen or inside other apps.
 - **Foreground service and notifications:** a small notification is shown while your pet is on screen, so you can open the app or stop the pet.
 - **Internet:** used only to load ads and the consent form described below.
-- **Accessibility Service (optional, only in the edition that includes the status bar feature):** used only to draw your pet and battery level on top of the status bar. It does not read your screen, other apps, messages, passwords or anything you type, and it does not collect or share any data. See the next section.
+- **Accessibility Service (optional, only in the edition that includes the status bar feature):** used only to draw the icons you choose on top of the status bar. It does not read your screen, other apps, messages, passwords or anything you type, and it does not collect or share any data. See the next section.
 - **Phone reactions (optional, on by default, can be turned off in the app):** the pet reacts when the phone is plugged into a charger, unlocked, playing music, or shaken. The app only learns that these things happened. It uses the phone's motion sensor to detect a shake, and asks Android whether any music is playing. It does not know what is playing, does not record sound, and nothing is stored or sent anywhere.
 - **Focus Mode (optional):** when you start a focus session, the app sets an alarm for the end of the timer and notices when the phone is unlocked during the session, only to count a "peek". Nothing about what you do on the phone is recorded, and nothing is sent anywhere. The "Focus session finished" notification is shown on your device only.
 - **App list (optional feature):** when you use Pet icons, the app lists the launchable apps on your phone so you can pick one. The list stays on your device.
 
-## Status bar battery pet (optional)
+## Status bar icons (optional)
 
-Some versions of Mochi Pets include an optional feature that shows your pet and battery percentage on top of the status bar. Android only allows an accessibility service to draw there, so this feature asks you to turn on the Mochi Pets Accessibility Service.
+Some versions of Mochi Pets include an optional feature that replaces your phone's battery, wifi and signal icons on the status bar with pet icons, or with pictures you choose. Android only allows an accessibility service to draw on top of the status bar, so this feature asks you to turn on the Mochi Pets Accessibility Service.
 
-Before you are sent to Android's Accessibility settings, the app explains this and asks for your consent. The service is limited to drawing the badge: it declares no accessibility event types and cannot read window content, so it does not see what is on your screen, which apps you open, or what you type. It does not collect, store or share any data. You can turn it off at any time in Android Settings, Accessibility, and the rest of the app works without it.
+Before you are sent to Android's Accessibility settings, the app explains this and asks for your consent. The service is limited to drawing these icons: it declares no accessibility event types and cannot read window content, so it does not see what is on your screen, which apps you open, or what you type. It does not collect, store or share any data. The wifi and signal icons are decorative and do not read your network or signal. You can turn the feature off at any time in Android Settings, Accessibility, and the rest of the app works without it.
+
+**Your own pictures.** If you choose a picture for an icon, the app makes a smaller copy and keeps it in its private storage on your phone. It is never uploaded, shared or sent anywhere, and you can remove it in the app at any time. Uninstalling the app deletes it.
 
 ## Ads
 

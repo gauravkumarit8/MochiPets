@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private lateinit var treatButton: Button
     private lateinit var questText: TextView
     private lateinit var spotsText: TextView
+    private var roamCheck: CheckBox? = null
     private lateinit var focusText: TextView
     private lateinit var focusRow: LinearLayout
     private lateinit var focusCancel: Button
@@ -256,8 +257,33 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, AppPickerActivity::class.java)) }
         })
         if (Edition.STATUS_BAR) {
+            root.addView(TextView(this).apply {
+                text = "What should show?"
+                textSize = 13f
+                setTextColor(ink)
+                setPadding(0, dp(12), 0, 0)
+            })
+            val modeGroup = RadioGroup(this)
+            val modeLabels = listOf("Status bar icons and the pet on screen", "Status bar icons only", "Pet on screen only")
+            modeLabels.forEach { label ->
+                modeGroup.addView(RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = label
+                    setTextColor(ink)
+                })
+            }
+            (modeGroup.getChildAt(Edition.displayMode(prefs)) as RadioButton).isChecked = true
+            modeGroup.setOnCheckedChangeListener { g, checkedId ->
+                val index = g.indexOfChild(g.findViewById(checkedId))
+                if (index >= 0) {
+                    Edition.setDisplayMode(prefs, index)
+                    roamCheck?.isChecked = prefs.getBoolean(Prefs.KEY_ROAM, true)
+                    applyIfRunning()
+                }
+            }
+            root.addView(modeGroup)
             root.addView(Button(this).apply {
-                text = "Status bar battery pet"
+                text = "Status bar icons: set up and design"
                 setOnClickListener { Edition.openStatusBar(this@MainActivity) }
             })
         }
@@ -267,7 +293,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(4))
         }
         root.addView(perchText)
-        root.addView(CheckBox(this).apply {
+        roamCheck = CheckBox(this).apply {
             text = "Pet walks around the screen"
             setTextColor(ink)
             isChecked = prefs.getBoolean(Prefs.KEY_ROAM, true)
@@ -275,7 +301,8 @@ class MainActivity : Activity() {
                 prefs.edit().putBoolean(Prefs.KEY_ROAM, checked).apply()
                 applyIfRunning()
             }
-        })
+        }
+        root.addView(roamCheck)
 
         // size slider: 80..200 dp
         val sizeDp = prefs.getInt(Prefs.KEY_SIZE_DP, Prefs.DEFAULT_SIZE_DP)
