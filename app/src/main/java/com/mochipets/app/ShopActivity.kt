@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -126,6 +127,17 @@ class ShopActivity : Activity() {
             }
         }
 
+        if (BuildConfig.DEBUG) {
+            content.addView(CheckBox(this).apply {
+                text = "Testing only: unlock Mochi Plus and every pet (this test build only)"
+                setTextColor(ink)
+                isChecked = prefs.getBoolean(Entitlements.KEY_DEV_UNLOCK, false)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(Entitlements.KEY_DEV_UNLOCK, checked).apply()
+                    render()
+                }
+            })
+        }
         content.addView(Button(this).apply {
             text = "Restore purchases"
             setOnClickListener {
