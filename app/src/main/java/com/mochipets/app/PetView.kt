@@ -55,6 +55,7 @@ class PetView(context: Context) : View(context) {
     /** Outfit drawn on the pet (set by the service). */
     var costume: Costume = Costume.NONE
     private val costumeSketch by lazy { AndroidSketch(Canvas()) }
+    private val customRenderer by lazy { CustomRenderer(context) }
 
     override fun onDraw(canvas: Canvas) {
         when (character) {
@@ -62,6 +63,10 @@ class PetView(context: Context) : View(context) {
             CharacterType.BHOLU -> drawWithRenderer(canvas, bholuRenderer)
             CharacterType.JELLY -> drawWithRenderer(canvas, jellyRenderer)
             CharacterType.GHOST -> drawWithRenderer(canvas, ghostRenderer)
+            CharacterType.CUSTOM_1, CharacterType.CUSTOM_2, CharacterType.CUSTOM_3 -> {
+                customRenderer.type = character
+                drawWithRenderer(canvas, customRenderer)
+            }
         }
         if (editMode) drawEditRing(canvas)
     }
@@ -75,7 +80,7 @@ class PetView(context: Context) : View(context) {
     }
 
     private fun drawCostume(canvas: Canvas, w: Float, h: Float, back: Boolean) {
-        if (costume == Costume.NONE) return
+        if (costume == Costume.NONE || character.isCustom) return
         costumeSketch.c = canvas
         if (back) CostumeArt.back(costumeSketch, character, state, w, h, animTime, costume)
         else CostumeArt.front(costumeSketch, character, state, w, h, animTime, costume)

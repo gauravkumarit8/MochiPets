@@ -29,7 +29,7 @@ object IconArt {
         CharacterType.MOCHI -> WHITE
         CharacterType.BHOLU -> 0xFFE0A96D.toInt()
         CharacterType.JELLY -> 0xFF8FD9B6.toInt()
-        CharacterType.GHOST -> 0xFFF1ECFF.toInt()
+        else -> 0xFFF1ECFF.toInt()
     }
 
     private fun levelColor(p: Int) = when {
@@ -50,7 +50,8 @@ object IconArt {
     }
 
     /** The pet's face as a battery. [time] only animates the charging bolt. */
-    fun battery(s: Sketch, t: CharacterType, pct: Int, charging: Boolean, time: Float) {
+    fun battery(s: Sketch, pet: CharacterType, pct: Int, charging: Boolean, time: Float) {
+        val t = pet.artType
         val r = 11f
         val f = fill(t)
         val p = pct.coerceIn(0, 100)
@@ -104,7 +105,8 @@ object IconArt {
     }
 
     /** Wifi arcs, [strength] 1..3, with the pet's ears on the outer arc. */
-    fun wifi(s: Sketch, t: CharacterType, strength: Int) {
+    fun wifi(s: Sketch, pet: CharacterType, strength: Int) {
+        val t = pet.artType
         val radii = floatArrayOf(5f, 9f, 13f)
         for (i in 0 until 3) {
             val r = radii[i]
@@ -131,7 +133,8 @@ object IconArt {
     }
 
     /** Four signal bars, [strength] 1..4, with the pet's ears on the tallest bar. */
-    fun signal(s: Sketch, t: CharacterType, strength: Int) {
+    fun signal(s: Sketch, pet: CharacterType, strength: Int) {
+        val t = pet.artType
         val h = floatArrayOf(5f, 9f, 13f, 17f)
         for (i in 0 until 4) {
             val col = if (i < strength) WHITE else 0x52FFFFFF

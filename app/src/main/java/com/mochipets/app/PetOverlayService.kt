@@ -334,8 +334,8 @@ class PetOverlayService : Service() {
     private fun rebuildAll() {
         removeAll()
         val perches = PerchStore.all(statsPrefs)
-        // Never leave the screen empty: if there are no perches, the roaming pet is always shown.
-        val roam = statsPrefs.getBoolean(Prefs.KEY_ROAM, true) || perches.isEmpty()
+        // The user chooses where the pet appears (screen, status bar, both or neither). No hidden fallback.
+        val roam = statsPrefs.getBoolean(Prefs.KEY_ROAM, true)
         val saver = statsPrefs.getBoolean(Prefs.KEY_SAVER, false)
         frameIntervalNanos = if (saver) 66_666_666L else 33_333_333L
         animTime = 0f

@@ -58,7 +58,6 @@ class MainActivity : Activity() {
     private lateinit var treatButton: Button
     private lateinit var questText: TextView
     private lateinit var spotsText: TextView
-    private var roamCheck: CheckBox? = null
     private lateinit var focusText: TextView
     private lateinit var focusRow: LinearLayout
     private lateinit var focusCancel: Button
@@ -124,7 +123,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(8), 0, 0)
         }
-        for (type in CharacterType.values()) {
+        for (type in CharacterType.values().filter { !it.isCustom || CustomPets.isReady(prefs, it) }) {
             val petView = PetView(this).apply {
                 character = type
                 state = PetState.WALK
@@ -158,6 +157,18 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(row)
         })
+
+        // ---- your own pets ----
+        root.addView(Button(this).apply {
+            text = "Add your own pet from a picture"
+            setOnClickListener { startAddCustomPet() }
+        })
+        if (CustomPets.readyPets(prefs).isNotEmpty()) {
+            root.addView(Button(this).apply {
+                text = "Manage my pets"
+                setOnClickListener { manageCustomPets() }
+            })
+        }
 
         taglineText = TextView(this).apply {
             textSize = 14f
@@ -236,6 +247,43 @@ class MainActivity : Activity() {
         }
         root.addView(permissionButton)
 
+        // ---- where should the pet appear? ----
+        root.addView(TextView(this).apply {
+            text = "Where should your pet appear?"
+            textSize = 16f
+            setTextColor(ink)
+            setPadding(0, dp(12), 0, 0)
+        })
+        val placeLabels = mutableListOf(
+            "Walking on the screen",
+            "On the status bar only",
+            "Both: on the screen and on the status bar"
+        )
+        if (Edition.STATUS_BAR) placeLabels.add("No pet, only the status bar icons")
+        val placeGroup = RadioGroup(this)
+        placeLabels.forEach { label ->
+            placeGroup.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                setTextColor(ink)
+            })
+        }
+        val placeNow = PetPlacement.mode(
+            prefs.getBoolean(Prefs.KEY_ROAM, true), prefs.getBoolean(Prefs.KEY_FRIEND_ON, false)
+        ).coerceAtMost(placeLabels.size - 1)
+        (placeGroup.getChildAt(placeNow) as RadioButton).isChecked = true
+        placeGroup.setOnCheckedChangeListener { g, checkedId ->
+            val index = g.indexOfChild(g.findViewById(checkedId))
+            if (index >= 0) {
+                prefs.edit()
+                    .putBoolean(Prefs.KEY_ROAM, PetPlacement.roams(index))
+                    .putBoolean(Prefs.KEY_FRIEND_ON, PetPlacement.onStatusBar(index))
+                    .apply()
+                applyIfRunning()
+            }
+        }
+        root.addView(placeGroup)
+
         toggleButton = Button(this).apply {
             setOnClickListener {
                 if (PetOverlayService.isRunning) {
@@ -257,31 +305,6 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, AppPickerActivity::class.java)) }
         })
         if (Edition.STATUS_BAR) {
-            root.addView(TextView(this).apply {
-                text = "What should show?"
-                textSize = 13f
-                setTextColor(ink)
-                setPadding(0, dp(12), 0, 0)
-            })
-            val modeGroup = RadioGroup(this)
-            val modeLabels = listOf("Status bar icons and the pet on screen", "Status bar icons only", "Pet on screen only")
-            modeLabels.forEach { label ->
-                modeGroup.addView(RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = label
-                    setTextColor(ink)
-                })
-            }
-            (modeGroup.getChildAt(Edition.displayMode(prefs)) as RadioButton).isChecked = true
-            modeGroup.setOnCheckedChangeListener { g, checkedId ->
-                val index = g.indexOfChild(g.findViewById(checkedId))
-                if (index >= 0) {
-                    Edition.setDisplayMode(prefs, index)
-                    roamCheck?.isChecked = prefs.getBoolean(Prefs.KEY_ROAM, true)
-                    applyIfRunning()
-                }
-            }
-            root.addView(modeGroup)
             root.addView(Button(this).apply {
                 text = "Status bar icons: set up and design"
                 setOnClickListener { Edition.openStatusBar(this@MainActivity) }
@@ -293,16 +316,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(4))
         }
         root.addView(perchText)
-        roamCheck = CheckBox(this).apply {
-            text = "Pet walks around the screen"
-            setTextColor(ink)
-            isChecked = prefs.getBoolean(Prefs.KEY_ROAM, true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(Prefs.KEY_ROAM, checked).apply()
-                applyIfRunning()
-            }
-        }
-        root.addView(roamCheck)
 
         // size slider: 80..200 dp
         val sizeDp = prefs.getInt(Prefs.KEY_SIZE_DP, Prefs.DEFAULT_SIZE_DP)
@@ -348,17 +361,8 @@ class MainActivity : Activity() {
             }
         })
 
-        root.addView(CheckBox(this).apply {
-            text = "Pet on the status bar (visits your clock, signal and battery)"
-            setTextColor(ink)
-            isChecked = prefs.getBoolean(Prefs.KEY_FRIEND_ON, false)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(Prefs.KEY_FRIEND_ON, checked).apply()
-                applyIfRunning()
-            }
-        })
         addChoice(
-            root, "Status bar pet behaviour",
+            root, "Status bar pet: what it does",
             listOf("Everything: peek, sit and hang", "Peeking only", "Sitting only", "Hanging only"),
             Prefs.KEY_FRIEND_STYLE, 0
         )
@@ -548,11 +552,91 @@ class MainActivity : Activity() {
     }
 
     private fun onPetCardClicked(type: CharacterType) {
+        if (type.isCustom && !Unlocks.isUnlocked(prefs, type)) {
+            Toast.makeText(this, "Your second and third own pets are part of Mochi Plus.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, ShopActivity::class.java))
+            return
+        }
         if (Unlocks.isUnlocked(prefs, type)) {
             selectCharacter(type)
         } else {
             showUnlockDialog(type)
         }
+    }
+
+    // ---------- your own pets ----------
+
+    private fun startAddCustomPet() {
+        val slot = CustomPets.firstFreeSlot(prefs)
+        if (slot == null) {
+            Toast.makeText(this, "You have 3 own pets already. Delete one in Manage my pets first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (slot.customSlot > 1 && !Entitlements.hasPlus(prefs)) {
+            Toast.makeText(this, "Your first own pet is free. More are part of Mochi Plus.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, ShopActivity::class.java))
+            return
+        }
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        startActivityForResult(i, REQ_CUSTOM_PET)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_CUSTOM_PET || resultCode != RESULT_OK || uri == null) return
+        val slot = CustomPets.firstFreeSlot(prefs) ?: return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), 0)
+        }
+        val removeBg = CheckBox(this).apply {
+            text = "Remove a plain background (best for photos on a solid colour)"
+            isChecked = true
+        }
+        val faceLeft = CheckBox(this).apply { text = "My picture faces left" }
+        box.addView(removeBg)
+        box.addView(faceLeft)
+        AlertDialog.Builder(this)
+            .setTitle("Make your pet")
+            .setMessage("The picture is shrunk and kept only on your phone.")
+            .setView(box)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add pet") { _, _ ->
+                val error = CustomPets.import(this, prefs, uri, slot, removeBg.isChecked, faceLeft.isChecked)
+                if (error != null) {
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.edit().putString(Prefs.KEY_CHARACTER, slot.id).apply()
+                    applyIfRunning()
+                    Toast.makeText(this, "${slot.displayName} is ready.", Toast.LENGTH_LONG).show()
+                    recreate()
+                }
+            }
+            .show()
+    }
+
+    private fun manageCustomPets() {
+        val pets = CustomPets.readyPets(prefs)
+        if (pets.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("Tap a pet to delete it")
+            .setItems(pets.map { it.displayName }.toTypedArray()) { _, which ->
+                val type = pets[which]
+                AlertDialog.Builder(this)
+                    .setTitle("Delete ${type.displayName}?")
+                    .setMessage("Its picture is removed from your phone. Its level and XP are kept if you add it again.")
+                    .setNegativeButton("Keep", null)
+                    .setPositiveButton("Delete") { _, _ ->
+                        CustomPets.delete(this, prefs, type)
+                        applyIfRunning()
+                        recreate()
+                    }
+                    .show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun selectCharacter(type: CharacterType) {
@@ -631,6 +715,7 @@ class MainActivity : Activity() {
             }
             p.view.alpha = if (unlocked) 1f else 0.4f
             p.label.text = when {
+                p.type.isCustom -> if (unlocked) "Your pet" else "Mochi Plus"
                 unlocked && p.type.adsToUnlock == 0 -> "Free"
                 unlocked -> "Unlocked"
                 Entitlements.adsRemoved(prefs) -> "Locked"
@@ -898,5 +983,9 @@ class MainActivity : Activity() {
             }
         })
         return bar
+    }
+
+    companion object {
+        private const val REQ_CUSTOM_PET = 300
     }
 }

@@ -21,7 +21,7 @@ object BuddyArt {
         CharacterType.MOCHI -> Look(WHITE, 0, true, 0)
         CharacterType.BHOLU -> Look(0xFFE0A96D.toInt(), 1, true, 1)
         CharacterType.JELLY -> Look(0xFF8FD9B6.toInt(), 2, false, 2)
-        CharacterType.GHOST -> Look(0xFFF1ECFF.toInt(), 2, false, 2)
+        else -> Look(0xFFF1ECFF.toInt(), 2, false, 2)
     }
 
     private fun limb(s: Sketch, x1: Float, y1: Float, x2: Float, y2: Float, w: Float, fill: Int) {
@@ -30,9 +30,10 @@ object BuddyArt {
     }
 
     fun draw(
-        s: Sketch, p: BuddyAnimator.Pose, t: Float, type: CharacterType, costume: Costume,
+        s: Sketch, p: BuddyAnimator.Pose, t: Float, character: CharacterType, costume: Costume,
         u: Float, ox: Float, oy: Float
     ) {
+        val type = character.artType
         val v = p.v
         val l = look(type)
         val fill = l.fill

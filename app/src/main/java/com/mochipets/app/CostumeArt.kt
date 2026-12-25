@@ -48,7 +48,8 @@ object CostumeArt {
         val hammer: FloatArray // base x, base y, tip x, tip y
     )
 
-    fun anchor(type: CharacterType, state: PetState, w: Float, h: Float): Anchor {
+    fun anchor(pet: CharacterType, state: PetState, w: Float, h: Float): Anchor {
+        val type = pet.artType
         val asleep = state == PetState.SLEEP
         val sitting = state == PetState.SIT
         return when (type) {
@@ -92,7 +93,7 @@ object CostumeArt {
                 w * 0.32f, h * 0.46f, w * 0.3f,
                 floatArrayOf(w * 0.30f, h * 0.58f, w * 0.15f, h * 0.24f)
             )
-            CharacterType.GHOST -> Anchor(
+            else -> Anchor(
                 w * 0.5f, h * 0.45f, w * 0.3f,
                 w * 0.5f, h * 0.25f, w * 0.17f,
                 w * 0.5f, h * 0.50f, w * 0.24f, h * 0.12f, floatArrayOf(w * 0.39f, h * 0.50f, w * 0.61f, h * 0.50f),

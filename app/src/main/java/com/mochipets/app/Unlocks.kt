@@ -17,6 +17,7 @@ object Unlocks {
     fun adsWatched(p: SharedPreferences, type: CharacterType): Int = p.getInt("ads_${type.id}", 0)
 
     fun isUnlocked(p: SharedPreferences, type: CharacterType): Boolean {
+        if (type.isCustom) return CustomPets.isUsable(p, type)
         if (type.adsToUnlock == 0) return true
         if (p.getBoolean("unlocked_${type.id}", false)) return true
         if (Entitlements.ownsPet(p, type)) return true
